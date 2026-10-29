@@ -101,6 +101,9 @@ DEFAULTS = {
     # Sends closer than this are not planned (prestage + clock sync).
     "min_lead_s": 300,
     "min_pct": 80,
+    # Comma-separated in-game group names (e.g. "SAFE-DEF, MID-DEF"): only
+    # villages in one of them send snipes. Empty = every village.
+    "origin_groups": "",
 }
 
 
@@ -466,6 +469,20 @@ def _own_villages(village_ids):
     return out
 
 
+def _origin_filter(village_ids, settings):
+    """village_ids narrowed to the villages in settings["origin_groups"]."""
+    names = {n.strip().lower() for n in
+             str(settings.get("origin_groups") or "").split(",") if n.strip()}
+    if not names:
+        return village_ids
+    data = FileManager.load_json_file("cache/world/groups.json") or {}
+    allowed = set()
+    for group in data.get("groups") or []:
+        if str(group.get("name") or "").strip().lower() in names:
+            allowed.update(str(v) for v in group.get("villages") or [])
+    return [v for v in village_ids if str(v) in allowed]
+
+
 def _troops_home():
     data = FileManager.load_json_file(TROOPS_FILE) or {}
     return {str(v): (e or {}).get("own") or {}
@@ -488,7 +505,7 @@ def tick(village_ids, path=None, now=None):
     if cancelled:
         snipes = snipe_engine.load_snipes()
 
-    own = _own_villages(village_ids)
+    own = _own_villages(_origin_filter(village_ids, settings))
     entries = plan(incomings, snipes, own, _troops_home(), load_world_speeds(),
                    settings, now)
     for entry in entries:
