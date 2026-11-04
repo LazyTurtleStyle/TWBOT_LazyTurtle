@@ -690,6 +690,7 @@ def _send(wrapper, clock, entry, settings, path):
 
     units = {u: "all" for u in attack_scheduler.UNIT_KEYS}
     keep = entry.get("keep") or None
+    last_err = None
     for tvid, (tx, ty) in targets[:MAX_TARGET_TRIES]:
         confirm, duration, err = attack_scheduler.prepare_command(
             wrapper, vid, tx, ty, units, support=True, clock=clock, keep=keep)
@@ -713,9 +714,14 @@ def _send(wrapper, clock, entry, settings, path):
                     path=path, notify=False)
             return False
         if err:
-            _event(did, "could not prepare the send to %s|%s: %s"
-                   % (tx, ty, err), path=path)
-            return False
+            # Usually the destination is the problem, not the troops: the
+            # nearest village fell minutes ago and the game refuses support to
+            # another tribe (2026-11-04, a full off died because all three
+            # retries went to the same lost village). Try the next one.
+            _event(did, "could not prepare the send to %s|%s: %s - trying the "
+                   "next village" % (tx, ty, err), path=path)
+            last_err = err
+            continue
         now = clock.server_now_ms()
         if duration * 1000 < needed_travel_ms(now, return_ms):
             _event(did, "%s|%s is only %ds away for the troops at home - "
@@ -767,6 +773,10 @@ def _send(wrapper, clock, entry, settings, path):
                   tx, ty, duration // 60, (cancel_at - clock.server_now_ms()) // 1000,
                   _clock_text(send_low + 2000 * k)), path=path)
         return True
+    if last_err:
+        _event(did, "none of the nearest villages took the troops (last: %s)"
+               % last_err, path=path)
+        return False
     _event(did, "none of the nearest villages is far enough away for the "
            "troops at home", path=path)
     return False
