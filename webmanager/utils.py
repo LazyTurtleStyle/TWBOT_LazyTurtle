@@ -5461,15 +5461,32 @@ class BotManager:
                 return holder.get("pid")
         return None
 
+    @staticmethod
+    def _alive(pid):
+        """Whether pid is a live process. A bot this panel started and then
+        stopped stays behind as a zombie until the panel reaps it, and
+        pid_exists() is true for a zombie - the dashboard then read "running"
+        and refused to start the bot again (2026-11-12). Reap it here."""
+        try:
+            if psutil.Process(pid).status() != psutil.STATUS_ZOMBIE:
+                return True
+        except psutil.NoSuchProcess:
+            return False
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except ChildProcessError:
+            pass   # not our child; its own parent reaps it
+        return False
+
     def is_running(self, world=None):
         # Trust a process we started ourselves, otherwise detect an externally
         # started bot so the status is accurate however the bot was launched.
         key = self._world_key(world)
         pid = self._pids.get(key)
-        if pid and psutil.pid_exists(pid):
+        if pid and self._alive(pid):
             return True
         detected = self.find_bot_pid(world)
-        if detected:
+        if detected and self._alive(detected):
             self._pids[key] = detected
             return True
         self._pids.pop(key, None)
@@ -5499,9 +5516,9 @@ class BotManager:
     def stop(self, world=None):
         key = self._world_key(world)
         target = self._pids.get(key)
-        if not (target and psutil.pid_exists(target)):
+        if not (target and self._alive(target)):
             target = self.find_bot_pid(world)
-        if target:
+        if target and self._alive(target):
             os.kill(target, signal.SIGTERM)
             self._pids.pop(key, None)
             print("Bot stopped successfully (%s)" % (key or "default"))
