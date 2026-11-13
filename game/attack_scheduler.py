@@ -813,6 +813,22 @@ def _read_back(wrapper, clock, command, arrival, lead_ms):
     return landed_ms, cancel_url, "landed %+dms vs the aim" % delta
 
 
+def guard_before_verdict(guard, landed_ms):
+    """(keep, text, gap) for an anti-snipe: a command meant to land in front of
+    a noble (`before_ms`), closer than the gap as it stands (`max_ms`). Pure.
+    A landing that does not make the gap smaller is never kept."""
+    before = int(guard.get("before_ms") or 0)
+    best = int(guard.get("max_ms") or 0)
+    if landed_ms is None:
+        return False, "could not read where it landed", None
+    gap = before - int(landed_ms)
+    if 1 <= gap < best:
+        return True, "lands %dms in front of the noble (gap was %dms)" % (gap, best), gap
+    if gap <= 0:
+        return False, "lands %s the noble" % ("on the same ms as" if gap == 0 else "%dms behind" % -gap), gap
+    return False, "lands %dms in front of the noble - no better than the %dms gap" % (gap, best), gap
+
+
 def guard_verdict(guard, landed_ms):
     """(keep, text) for a guarded command - one meant to land just behind
     another command (its `after_ms`). Pure.
@@ -833,6 +849,30 @@ def guard_verdict(guard, landed_ms):
     if (guard.get("miss") or "keep") == "cancel":
         return False, "lands " + where
     return True, "lands " + where + " - kept"
+
+
+def _tighten_group(command, gap, path=None):
+    """An anti-snipe stayed with `gap` ms in front of its noble: the other
+    pending tries on that noble now have to beat it, and once it is within the
+    group's `done_ms` they are dropped."""
+    group = (command.get("guard") or {}).get("group")
+    if not group:
+        return
+    done = int((command.get("guard") or {}).get("done_ms") or 10)
+
+    def mutate(commands):
+        for c in commands:
+            g = c.get("guard") or {}
+            if c.get("id") == command.get("id") or g.get("group") != group \
+                    or c.get("status") != "pending":
+                continue
+            if gap <= done:
+                c["status"] = "cancelled"
+                c["result"] = "not needed: another anti-snipe landed %dms in front of the noble" % gap
+            else:
+                g["max_ms"] = min(int(g.get("max_ms") or gap), gap)
+                c["guard"] = g
+    update(mutate, path=path)
 
 
 def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
@@ -867,7 +907,16 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
         landed_ms, cancel_url, landed = _read_back(wrapper, clock, command, arrival, lead_ms)
         if landed:
             msg += " - " + landed
-        if guard:
+        if guard and guard.get("before_ms"):
+            keep, verdict, gap = guard_before_verdict(guard, landed_ms)
+            msg += " - " + verdict
+            if keep:
+                _tighten_group(command, gap)
+            else:
+                recalled = bool(cancel_url) and wrapper.get_url(cancel_url) is not None
+                return False, msg + (" - recalled" if recalled
+                                     else " - could NOT be recalled, it is walking")
+        elif guard:
             keep, verdict = guard_verdict(guard, landed_ms)
             msg += " - " + verdict
             if not keep:

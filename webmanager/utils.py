@@ -812,7 +812,14 @@ class DataReader:
         }
         if support:
             entry["support"] = True
-        if guard and guard.get("after_ms"):
+        if guard and guard.get("before_ms"):
+            # An anti-snipe: kept only when it lands in front of its noble and
+            # shrinks the gap; tries on one noble share a group.
+            entry["guard"] = {"before_ms": int(guard["before_ms"]),
+                              "max_ms": int(guard.get("max_ms") or 1_000_000),
+                              "group": str(guard.get("group") or ""),
+                              "done_ms": int(guard.get("done_ms") or 10)}
+        elif guard and guard.get("after_ms"):
             # Read back after the send and kept or recalled by where it landed
             # behind the command it follows (attack_scheduler.guard_verdict).
             entry["guard"] = {"after_ms": int(guard["after_ms"]),
@@ -2552,6 +2559,95 @@ class DataReader:
                 guard={"after_ms": r.get("after_ms"), "max_ms": max_ms, "miss": miss})
             results.append({"ok": error is None, "error": error, "id": (entry or {}).get("id"),
                             "notes": (entry or {}).get("notes") or []})
+        return {"ok": True, "queued": sum(1 for x in results if x["ok"]), "results": results}
+
+    @staticmethod
+    def village_groups():
+        """[{id, name, villages}] from the bot's cached in-game groups."""
+        try:
+            with open(DataReader.data_path("cache", "world", "groups.json")) as handle:
+                return (json.load(handle) or {}).get("groups") or []
+        except (OSError, ValueError):
+            return []
+
+    @staticmethod
+    def antisnipe_plan(body):
+        """Anti-snipe tries in front of the nobles on the given targets (ours and
+        the tribe's). body: targets [[x,y]], keys (optional: only these nobles),
+        groups (group ids to send from), tries, min_gap_ms, per_minute, maxima."""
+        if nobleplan is None:
+            return {"ok": False, "error": "unavailable"}
+        targets = [tuple(int(v) for v in t) for t in body.get("targets") or []]
+        view = DataReader.noble_view(targets)
+        if not view.get("ok"):
+            return view
+        now = time.time() * 1000
+        nobles = []
+        for t in view["targets"]:
+            for c in t.get("commands") or []:
+                if c["noble"]:
+                    key = "%d|%d@%d" % (t["target"][0], t["target"][1], c["arrival_ms"])
+                    nobles.append({"key": key, "target": tuple(t["target"]), "arrival_ms": c["arrival_ms"],
+                                   "gap_ms": c["gap_ms"], "own": c["own"], "label": c["label"]})
+        keys = set(body.get("keys") or [])
+        chosen = [n for n in nobles if not keys or n["key"] in keys]
+        own = DataReader._own_villages()
+        group_ids = {str(g) for g in body.get("groups") or []}
+        allowed = None
+        if group_ids:
+            allowed = {str(v) for g in DataReader.village_groups() if str(g.get("id")) in group_ids
+                       for v in g.get("villages") or []}
+        try:
+            with open(DataReader.data_path("cache", "troops_moving.json")) as handle:
+                troops = (json.load(handle) or {}).get("by_village") or {}
+        except (OSError, ValueError):
+            troops = {}
+        sources = {}
+        for vid, entry in troops.items():
+            units = (entry or {}).get("own") or {}
+            # villages holding nobles are the spam villages: their troops ride with the nobles
+            if vid not in own or int(units.get("snob") or 0) > 0:
+                continue
+            if allowed is not None and vid not in allowed:
+                continue
+            sources[vid] = {"xy": own[vid], "stock": dict(units)}
+        ws, us, speeds = DataReader.world_speeds()
+
+        def travel(vid, target, units):
+            pace = max(speeds.get(u) or 0 for u in units)
+            return unit_travel_seconds(nobleplan.distance(sources[vid]["xy"], target), pace, ws, us)
+
+        busy = [(float(c.get("arrival_ts", 0)) - float(c.get("travel_seconds") or 0)) * 1000.0
+                for c in attack_scheduler.load_schedule(path=DataReader.schedule_path())
+                if c.get("status") == "pending" and c.get("travel_seconds")]
+        maxima = body.get("maxima") if isinstance(body.get("maxima"), dict) else nobleplan.ANTI_MAX
+        maxima = {u: int(n) for u, n in maxima.items() if u in nobleplan.ANTI_MAX}
+        settings = {"tries": int(body.get("tries") or 4), "min_gap_ms": int(body.get("min_gap_ms") or 11),
+                    "per_minute": int(body.get("per_minute") or 3), "maxima": maxima,
+                    "aim_before_ms": int(body.get("aim_before_ms") or 5),
+                    "min_pop": int(body.get("min_pop") or 307),
+                    "lead_ms": int(float(body.get("lead_seconds") or 90) * 1000)}
+        rows = nobleplan.anti_plan(chosen, sources, travel, now, settings, busy)
+        world = DataReader.world_villages()
+        for r in rows:
+            r["village_name"] = (world.get(r["village_id"]) or {}).get("name") or r["village_id"]
+        able = sum(1 for v in sources.values()
+                   if nobleplan.anti_options(v["stock"], maxima, settings["min_pop"]))
+        return {"ok": True, "nobles": nobles, "rows": rows, "sources": able}
+
+    @staticmethod
+    def antisnipe_queue(rows, done_ms=10):
+        """Queue anti-snipe tries in the scheduler: each kept only when it
+        shrinks its noble's gap, the rest of its group dropped once one is in
+        under done_ms."""
+        results = []
+        for r in rows or []:
+            entry, error = DataReader.schedule_create(
+                origin_id=r.get("village_id"), target_x=r["target"][0], target_y=r["target"][1],
+                units=r.get("units") or {}, arrival_ts=float(r["arrival_ms"]) / 1000.0,
+                guard={"before_ms": r.get("before_ms"), "max_ms": r.get("gap_ms"),
+                       "group": r.get("group"), "done_ms": done_ms})
+            results.append({"ok": error is None, "error": error})
         return {"ok": True, "queued": sum(1 for x in results if x["ok"]), "results": results}
 
     @staticmethod

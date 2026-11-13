@@ -11,9 +11,10 @@ NOW = int(time.mktime((2026, 11, 13, 18, 0, 0, 0, 0, -1)) * 1000)
 
 def row(icons, when, own=False, label="Player: Village"):
     imgs = "".join('<img src="https://x/graphic/command/%s.webp">' % i for i in icons)
-    href = "/game.php?screen=info_command&amp;id=1&amp;type=%s" % ("own" if own else "other")
-    return ('<tr><td>%s <a href="%s">%s</a></td><td>vandaag om %s:<span class="grey">%s</span></td>'
-            '<td>1:00:00</td></tr>' % (imgs, href, label, when[:8], when[9:]))
+    lab = '<span class="quickedit-label">%s</span>' % label if own else label
+    return ('<tr><td>%s <a href="/game.php?screen=info_command&amp;id=1">%s</a></td>'
+            '<td>vandaag om %s:<span class="grey">%s</span></td><td>1:00:00</td></tr>'
+            % (imgs, lab, when[:8], when[9:]))
 
 
 PAGE = "<table>%s</table>" % "".join([
@@ -66,6 +67,31 @@ def test_plan_respects_the_send_spacing_and_the_latest_landing():
     travel = lambda vid, tt: 3600
     assert len(P.plan(anchors, sources, travel, NOW, {})) == 1
     assert P.plan(anchors, sources, travel, NOW, {"latest_ms": a - 1}) == []
+
+
+def test_anti_options_never_offer_defence_and_fall_back_to_fast_sets():
+    opts = P.anti_options({"spear": 5000, "axe": 100, "light": 150, "heavy": 60}, P.ANTI_MAX, 307)
+    assert all("spear" not in o for o in opts)
+    assert opts[0] == {"axe": 100, "light": 150, "heavy": 60}
+    assert {"light": 150} in opts and {"heavy": 60} in opts
+    assert P.anti_options({"light": 50}, P.ANTI_MAX, 307) == []
+
+
+def test_anti_plan_biggest_gap_first_with_a_rate_limit():
+    t = (500, 500)
+    a = NOW + 3 * 3600_000
+    nobles = [{"key": "small", "target": t, "arrival_ms": a, "gap_ms": 12},
+              {"key": "big", "target": t, "arrival_ms": a + 600_000, "gap_ms": 95},
+              {"key": "tight", "target": t, "arrival_ms": a + 900_000, "gap_ms": 4}]
+    sources = {str(i): {"xy": (500, 500 + i), "stock": {"light": 200}} for i in range(1, 6)}
+    travel = lambda vid, tt, units: int(P.distance(sources[vid]["xy"], tt) * 600)
+    rows = P.anti_plan(nobles, sources, travel, NOW, {"tries": 2, "per_minute": 2})
+    groups = [r["group"] for r in rows]
+    assert "tight" not in groups                       # already under the minimum gap
+    assert groups.count("big") == 2 and groups.count("small") == 2, groups
+    sends = sorted(r["send_ms"] for r in rows)
+    assert all(b - a >= 30_000 for a, b in zip(sends, sends[1:])), sends
+    assert all(r["arrival_ms"] == r["before_ms"] - 5 for r in rows)
 
 
 if __name__ == "__main__":
