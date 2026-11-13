@@ -807,6 +807,21 @@ class DataReader:
         }
         if support:
             entry["support"] = True
+        # The game processes one player's sends 100ms apart: a send that falls
+        # within SEND_SPACING_MS of another queued one lands 100ms late. Only an
+        # estimate here (whole-second travel, the ms of the arrival), but that is
+        # exactly what the game does with it.
+        if attack_scheduler is not None:
+            mine = (float(arrival_ts) - travel) * 1000.0
+            others = [(float(c.get("arrival_ts", 0)) - float(c.get("travel_seconds") or 0)) * 1000.0
+                      for c in attack_scheduler.load_schedule(path=DataReader.schedule_path())
+                      if c.get("status") == "pending" and c.get("travel_seconds")]
+            close = attack_scheduler.send_conflicts(mine, others)
+            if close:
+                notes = list(notes or []) + [
+                    "leaves within %dms of another queued send - the game spaces one "
+                    "player's sends 100ms apart, so one of them lands 100ms late"
+                    % min(abs(o - mine) for o in close)]
         if notes:
             # Things worth knowing about a command that was still queued.
             entry["notes"] = notes
