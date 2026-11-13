@@ -333,9 +333,12 @@ def _read_attacks_page(wrapper, clock, village_id, page):
         label = cells[0].get_text(" ", strip=True)
         coord = _COORD.search(label)
         arrival = parse_arrival(cells[2].get_text(" ", strip=True), now_ms)
-        if not (link and origin and coord and arrival):
+        if not (link and origin and arrival):
             continue
-        x, y = (int(coord.group(1) or coord.group(3)), int(coord.group(2) or coord.group(4)))
+        # A renamed command may not name its target ("LIER 293 [15 ms]"); it
+        # is kept with target None and resolve_targets() fills it in.
+        x, y = ((int(coord.group(1) or coord.group(3)), int(coord.group(2) or coord.group(4)))
+                if coord else (None, None))
         counts = {}
         for u, cell in zip(units, cells[3:3 + len(units)]):
             try:
@@ -345,17 +348,34 @@ def _read_attacks_page(wrapper, clock, village_id, page):
         out.append({
             "id": int(re.search(r"id=(\d+)", link["href"]).group(1)),
             "origin_id": re.search(r"id=(\d+)", origin["href"]).group(1),
-            "target": (x, y),
+            "target": (x, y) if x is not None else None,
             "arrival_ms": arrival,
             "units": counts,
         })
     return out
 
 
+def resolve_targets(wrapper, clock, attacks, only=None):
+    """Fill in the target of attacks whose label does not name it, from the
+    command's own page (one request each). only: a predicate on the attack."""
+    for a in attacks:
+        if a.get("target") or (only and not only(a)):
+            continue
+        page = clock.sync(wrapper, "game.php?village=%s&screen=info_command&id=%d&type=own"
+                          % (a["origin_id"], a["id"]))
+        if page is None:
+            continue
+        coords = re.findall(r"screen=info_village&amp;id=\d+\"\s*>[^<]*?\((\d{1,3})\|(\d{1,3})\)", page.text)
+        # the first village link is the origin, the second the target
+        if len(coords) >= 2:
+            a["target"] = (int(coords[1][0]), int(coords[1][1]))
+    return attacks
+
+
 def clears_on(attacks, target, min_axe=4000):
     """The clears on one target, soonest first: our attacks with at least
     min_axe axes (fakes run 125 axe, real nukes 4000+)."""
-    return sorted((a for a in attacks if tuple(a["target"]) == tuple(target)
+    return sorted((a for a in attacks if a.get("target") and tuple(a["target"]) == tuple(target)
                    and a["units"].get("axe", 0) >= min_axe),
                   key=lambda a: a["arrival_ms"])
 
