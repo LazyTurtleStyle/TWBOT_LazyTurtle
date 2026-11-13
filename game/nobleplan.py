@@ -73,11 +73,13 @@ def parse_target_page(html, now_ms):
         size = attack[0].replace("attack_", "") if "_" in attack[0] else "small"
         # only our own commands carry the rename (quickedit) control
         own = bool(cells[0].find(class_=re.compile(r"quickedit")))
+        cid = cells[0].find(attrs={"data-command-id": True})
         out.append({
             "arrival_ms": arrival,
             "size": size,
             "noble": "snob" in icons,
             "own": own,
+            "id": int(cid["data-command-id"]) if cid else None,
             "label": cells[0].get_text(" ", strip=True)[:80],
         })
     return sorted(out, key=lambda c: c["arrival_ms"])
@@ -90,8 +92,33 @@ def annotate(commands):
         prev = commands[i - 1]["arrival_ms"] if i else None
         nxt = commands[i + 1]["arrival_ms"] if i + 1 < len(commands) else None
         c["gap_ms"] = c["arrival_ms"] - prev if prev is not None else None
+        # another command on the very same ms: a coin flip, so the gap is 0
+        if nxt == c["arrival_ms"]:
+            c["gap_ms"] = 0
         c["free"] = (not c["noble"]) and (nxt is None or nxt - c["arrival_ms"] > FOLLOW_MS)
     return commands
+
+
+def ms_label(target, gap_ms):
+    """The name a noble gets: 'x|y [n ms]' (just 'x|y' with nothing in front)."""
+    if gap_ms is None:
+        return "%d|%d" % tuple(target)
+    return "%d|%d [%d ms]" % (target[0], target[1], gap_ms)
+
+
+def in_window(ts_ms, window):
+    """Whether ts_ms falls in a daily 'HH:MM-HH:MM' window (it may wrap past
+    midnight, like a night bonus 23:00-07:00). Pure."""
+    try:
+        start, end = window.split("-")
+        sh, sm = (int(x) for x in start.strip().split(":"))
+        eh, em = (int(x) for x in end.strip().split(":"))
+    except (AttributeError, ValueError):
+        return False
+    t = time.localtime(ts_ms / 1000.0)
+    now_min = t.tm_hour * 60 + t.tm_min
+    a, b = sh * 60 + sm, eh * 60 + em
+    return a <= now_min < b if a < b else (now_min >= a or now_min < b)
 
 
 def minimal_escort(stock, min_pop):
@@ -136,6 +163,8 @@ def plan(anchors, sources, travel_seconds, now_ms, settings, busy_sends=()):
                                            -a["arrival_ms"]))
     for an in order:
         if latest and an["arrival_ms"] > latest:
+            continue
+        if an.get("night") and in_window(an["arrival_ms"] + after, an["night"]):
             continue
         aim = an["arrival_ms"] + after
         best = None

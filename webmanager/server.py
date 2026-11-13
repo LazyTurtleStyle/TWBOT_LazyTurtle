@@ -713,6 +713,20 @@ def nobles_queue():
                                           miss=body.get("miss") or "keep"))
 
 
+@app.route('/app/nobles/rename', methods=['POST'])
+def nobles_rename():
+    """Rename our nobles on the given targets to 'x|y [n ms]'."""
+    return jsonify(DataReader.nobles_rename((request.get_json(silent=True) or {}).get("targets") or []))
+
+
+@app.route('/app/nightbonus', methods=['GET', 'POST'])
+def night_bonus():
+    """Night bonus windows per defending player ('Player = 23:00-07:00' lines)."""
+    if request.method == 'POST':
+        return jsonify(DataReader.night_bonus_set((request.get_json(silent=True) or {}).get("text") or ""))
+    return jsonify(DataReader.night_bonus())
+
+
 @app.route('/app/antisnipe/plan', methods=['POST'])
 def antisnipe_plan():
     """Anti-snipe tries in front of the nobles on the given targets (no side effects)."""

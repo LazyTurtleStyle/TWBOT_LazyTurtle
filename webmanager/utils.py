@@ -2,6 +2,7 @@ import collections
 import datetime
 import glob
 import json
+import re
 import os
 import signal
 import uuid
@@ -825,6 +826,9 @@ class DataReader:
             entry["guard"] = {"after_ms": int(guard["after_ms"]),
                               "max_ms": int(guard.get("max_ms") or 40),
                               "miss": "cancel" if guard.get("miss") == "cancel" else "keep"}
+        night = DataReader.night_window_for(tx, ty) if nobleplan else None
+        if night and nobleplan.in_window(float(arrival_ts) * 1000, night):
+            notes = list(notes or []) + ["lands in the defender's night bonus (%s)" % night]
         # The game processes one player's sends 100ms apart: a send that falls
         # within SEND_SPACING_MS of another queued one lands 100ms late. Only an
         # estimate here (whole-second travel, the ms of the arrival), but that is
@@ -2499,10 +2503,12 @@ class DataReader:
         for t in view["targets"]:
             cmds = t.get("commands") or []
             nobles_here = sum(1 for c in cmds if c["noble"])
+            night = DataReader.night_bonus().get(str(t.get("owner") or "").lower())
             for c in cmds:
                 if c["free"] and (c["size"] == "large" or not body.get("clears_only")):
                     anchors.append({"target": tuple(t["target"]), "arrival_ms": c["arrival_ms"],
-                                    "clear": c["size"] == "large", "nobles_on_target": nobles_here})
+                                    "clear": c["size"] == "large", "nobles_on_target": nobles_here,
+                                    "night": night})
         own = DataReader._own_villages()
         try:
             with open(DataReader.data_path("cache", "troops_moving.json")) as handle:
@@ -2560,6 +2566,78 @@ class DataReader:
             results.append({"ok": error is None, "error": error, "id": (entry or {}).get("id"),
                             "notes": (entry or {}).get("notes") or []})
         return {"ok": True, "queued": sum(1 for x in results if x["ok"]), "results": results}
+
+    @staticmethod
+    def night_bonus():
+        """{player name (lower case): 'HH:MM-HH:MM'} as entered on the Attack tab.
+        A night bonus is the defender's own setting, so it is typed in per player."""
+        try:
+            with open(DataReader.data_path("cache", "night_bonus.json")) as handle:
+                return json.load(handle) or {}
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def night_bonus_set(text):
+        """Store 'Player = 23:00-07:00' lines (one per player)."""
+        out = {}
+        for line in (text or "").splitlines():
+            if "=" not in line:
+                continue
+            name, window = line.rsplit("=", 1)
+            if re.match(r"^\s*\d{1,2}:\d{2}\s*-\s*\d{1,2}:\d{2}\s*$", window):
+                out[name.strip().lower()] = window.replace(" ", "")
+        path = DataReader.data_path("cache", "night_bonus.json")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w") as handle:
+            json.dump(out, handle)
+        return out
+
+    @staticmethod
+    def night_window_for(x, y):
+        """The night bonus window of whoever owns x|y, or None."""
+        bonus = DataReader.night_bonus()
+        if not bonus:
+            return None
+        world = DataReader.world_villages()
+        owner = next((v.get("owner") for v in world.values()
+                      if int(v.get("x", -1)) == int(x) and int(v.get("y", -1)) == int(y)), None)
+        name = (DataReader.world_players().get(str(owner)) or "") if owner else ""
+        return bonus.get(str(name).lower())
+
+    @staticmethod
+    def nobles_rename(targets):
+        """Rename our nobles on the targets to 'x|y [n ms]', n being the gap in
+        front of each (another command on the same ms counts as 0)."""
+        if nobleplan is None or not rename_command_ingame:
+            return {"ok": False, "error": "unavailable"}
+        view = DataReader.noble_view([tuple(int(v) for v in t) for t in targets or []])
+        if not view.get("ok"):
+            return view
+        session = DataReader.get_session() or {}
+        cfg = None
+        try:
+            with open(DataReader.data_path("cache", "world", "incoming_label.json")) as handle:
+                cfg = json.load(handle)
+        except (OSError, ValueError):
+            pass
+        if not cfg or not cfg.get("screen"):
+            return {"ok": False, "error": "the bot has not captured the rename request yet"}
+        cfg = dict(cfg, params={"ajaxaction": "edit_own_comment", "id": "__ID__"})
+        done, failed = 0, 0
+        for t in view["targets"]:
+            for c in t.get("commands") or []:
+                if not (c["noble"] and c["own"] and c.get("id")):
+                    continue
+                res = rename_command_ingame(c["id"], nobleplan.ms_label(t["target"], c["gap_ms"]),
+                                            session.get("cookies") or {}, session.get("endpoint") or "",
+                                            DataReader._bot_user_agent(), label_cfg=cfg)
+                if res.get("ok"):
+                    done += 1
+                else:
+                    failed += 1
+                time.sleep(0.25)
+        return {"ok": True, "renamed": done, "failed": failed}
 
     @staticmethod
     def village_groups():
@@ -4164,6 +4242,12 @@ class AttackPlanner:
             thing: a fake is a catapult and a handful of scouts, and calling
             that "siege" because it holds a catapult reads as a threat it is
             not."""
+            guard = command.get("guard") or {}
+            if guard.get("before_ms"):
+                return "anti-snipe (gap %s)" % (
+                    "%dms" % guard["max_ms"] if int(guard.get("max_ms") or 0) < 1_000_000 else "open")
+            if guard.get("after_ms"):
+                return "noble spam (+%dms window)" % int(guard.get("max_ms") or 0)
             if command.get("waves"):
                 return "%d-noble train" % len(command["waves"])
             units = command.get("units") or {}

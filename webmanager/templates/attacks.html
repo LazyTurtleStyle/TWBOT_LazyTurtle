@@ -613,10 +613,13 @@
 					<option value="keep">keep the noble walking</option>
 					<option value="cancel">recall it</option>
 				</select></div>
+			<div class="form-group mb-2"><label class="small mb-1">Night bonus per defender (<code>Player = 23:00-07:00</code>, one per line) &mdash; no noble lands in it, and the Scheduler warns about anything that does</label>
+				<textarea id="nob_night" rows="2" class="form-control form-control-sm mono" placeholder="Tragedy under Grace = 23:00-07:00" onchange="nobSaveNight()"></textarea></div>
 			<div class="form-check small mb-3"><input id="nob_clears" type="checkbox" class="form-check-input">
 				<label class="form-check-label" for="nob_clears">only behind clears (big attacks)</label></div>
 			<button class="btn btn-sm btn-outline-secondary" onclick="nobView()">Read targets</button>
 			<button class="btn btn-sm btn-primary" onclick="nobPlan()">Plan nobles</button>
+			<button class="btn btn-sm btn-outline-secondary" onclick="nobRename('nob_targets', 'nob_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
 			<div id="nob_status" class="small text-muted mt-2"></div>
 		</div></div>
 	</div>
@@ -659,6 +662,7 @@
 			</div>
 			<button class="btn btn-sm btn-outline-secondary" onclick="asPlan(false)">Read nobles</button>
 			<button class="btn btn-sm btn-primary" onclick="asPlan(true)">Plan ticked</button>
+			<button class="btn btn-sm btn-outline-secondary" onclick="nobRename('as_targets', 'as_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
 			<div id="as_status" class="small text-muted mt-2"></div>
 		</div></div>
 	</div>
@@ -1936,6 +1940,23 @@ function nobPlan() {
 				'<td class="mono">' + nobTime(r.arrival_ms) + '</td><td class="mono">' + nobTime(r.send_ms) + '</td>' +
 				'<td>' + Object.keys(r.units).map(u => r.units[u] + ' ' + unitLabel(u)).join(', ') + '</td></tr>').join('') +
 			'</tbody></table>' : '<div class="p-2 text-muted">No noble fits: every free attack is out of reach, or no village has nobles to spare.</div>';
+	});
+}
+function nobSaveNight() {
+	fetch('/app/nightbonus', {method: 'POST', headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify({text: document.getElementById('nob_night').value})});
+}
+fetch('/app/nightbonus').then(r => r.json()).then(function(m) {
+	const el = document.getElementById('nob_night');
+	if (el) el.value = Object.keys(m).map(k => k + ' = ' + m[k]).join('\n');
+});
+function nobRename(field, status) {
+	const t = document.getElementById(field).value.split(/[\s,;]+/).filter(x => /^\d{1,3}\|\d{1,3}$/.test(x));
+	if (!t.length) { document.getElementById(status).textContent = 'Enter at least one target x|y.'; return; }
+	document.getElementById(status).textContent = 'Renaming…';
+	fetch('/app/nobles/rename', {method: 'POST', headers: {'Content-Type': 'application/json'},
+		body: JSON.stringify({targets: t.map(x => x.split('|').map(Number))})}).then(r => r.json()).then(function(d) {
+		document.getElementById(status).textContent = d.ok ? 'Renamed ' + d.renamed + ' noble(s)' + (d.failed ? ', ' + d.failed + ' failed' : '') : (d.error || 'failed');
 	});
 }
 function nobQueue() {
