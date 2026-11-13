@@ -290,11 +290,25 @@ def parse_arrival(text, now_ms):
     return int(time.mktime((y, mo, d, h, mi, sec, 0, 0, -1)) * 1000) + ms
 
 
-def read_attacks(wrapper, clock, village_id):
+def read_attacks(wrapper, clock, village_id, max_pages=10):
     """All our outgoing attacks from the commands overview (every village):
-    [{"id", "origin_id", "target": (x, y), "arrival_ms", "units": {...}}]."""
+    [{"id", "origin_id", "target": (x, y), "arrival_ms", "units": {...}}].
+    The overview shows at most 1000 rows per page, even on "all", so the
+    pages are read until one adds nothing new."""
+    out, seen = [], set()
+    for page in range(max_pages):
+        rows = _read_attacks_page(wrapper, clock, village_id, page)
+        fresh = [r for r in rows if r["id"] not in seen]
+        if not fresh:
+            break
+        seen.update(r["id"] for r in fresh)
+        out += fresh
+    return out
+
+
+def _read_attacks_page(wrapper, clock, village_id, page):
     res = clock.sync(wrapper, "game.php?village=%s&screen=overview_villages"
-                     "&mode=commands&type=attack&page=-1&group=0" % village_id)
+                     "&mode=commands&type=attack&page=%d&group=0" % (village_id, page))
     if res is None:
         return []
     # A logged-out session answers with a page that has no game state.
