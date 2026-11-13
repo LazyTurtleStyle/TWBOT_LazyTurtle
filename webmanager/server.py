@@ -678,10 +678,39 @@ def attack_schedule():
         arrival_ts=body.get("arrival"),
         train=body.get("train"),
         dry_run=bool(body.get("dry_run")),
+        guard=body.get("guard"),
     )
     if error:
         return jsonify({"ok": False, "error": error})
     return jsonify({"ok": True, "entry": entry})
+
+
+@app.route('/app/nobles/view', methods=['GET'])
+def nobles_view():
+    """The commands on one or more targets (?targets=x|y,x|y), ours and the
+    tribe's, with the gap in front of each and which attacks a noble can follow."""
+    targets = []
+    for part in (request.args.get("targets") or "").replace(" ", ",").split(","):
+        if "|" in part:
+            x, y = part.split("|", 1)
+            if x.strip().isdigit() and y.strip().isdigit():
+                targets.append((int(x), int(y)))
+    return jsonify(DataReader.noble_view(targets))
+
+
+@app.route('/app/nobles/plan', methods=['POST'])
+def nobles_plan():
+    """Plan nobles behind the free attacks on the given targets (no side effects)."""
+    return jsonify(DataReader.noble_plan(request.get_json(silent=True) or {}))
+
+
+@app.route('/app/nobles/queue', methods=['POST'])
+def nobles_queue():
+    """Queue planned noble rows in the scheduler, guarded by where they land."""
+    body = request.get_json(silent=True) or {}
+    return jsonify(DataReader.noble_queue(body.get("rows") or [],
+                                          max_ms=int(body.get("max_ms") or 40),
+                                          miss=body.get("miss") or "keep"))
 
 
 @app.route('/app/attack/templates/refresh', methods=['GET', 'POST'])

@@ -42,6 +42,11 @@ except Exception:  # pragma: no cover - dashboard still works without it
     playerfarm = None
 
 try:
+    from game import nobleplan
+except ImportError:  # pragma: no cover
+    nobleplan = None
+
+try:
     from game import noblebarb
 except Exception:  # pragma: no cover - dashboard still works without it
     noblebarb = None
@@ -633,7 +638,7 @@ class DataReader:
 
     @staticmethod
     def schedule_create(origin_id, target_x, target_y, units, arrival_ts,
-                        train=None, dry_run=False, support=False):
+                        train=None, dry_run=False, support=False, guard=None):
         """Queue a timed attack scheduled to LAND at arrival_ts (unix seconds).
         The send moment is back-calculated from the slowest selected unit's
         travel time. Returns (entry, error_message).
@@ -807,6 +812,12 @@ class DataReader:
         }
         if support:
             entry["support"] = True
+        if guard and guard.get("after_ms"):
+            # Read back after the send and kept or recalled by where it landed
+            # behind the command it follows (attack_scheduler.guard_verdict).
+            entry["guard"] = {"after_ms": int(guard["after_ms"]),
+                              "max_ms": int(guard.get("max_ms") or 40),
+                              "miss": "cancel" if guard.get("miss") == "cancel" else "keep"}
         # The game processes one player's sends 100ms apart: a send that falls
         # within SEND_SPACING_MS of another queued one lands 100ms late. Only an
         # estimate here (whole-second travel, the ms of the arrival), but that is
@@ -2391,6 +2402,157 @@ class DataReader:
                 return json.load(handle).get("bot", {}).get("user_agent")
         except (OSError, ValueError):
             return None
+
+    # -- nobles behind attacks (Attack tab, Nobles) --------------------------
+
+    @staticmethod
+    def _game_get(path):
+        """GET a game page with the bot's session (read-only). None on failure."""
+        import requests
+        session = DataReader.get_session() or {}
+        endpoint = session.get("endpoint") or ""
+        if not session.get("cookies") or not endpoint or endpoint == "None":
+            return None
+        web = requests.Session()
+        for key, value in session["cookies"].items():
+            web.cookies.set(key, value)
+        headers = {"Accept": "text/html"}
+        ua = DataReader._bot_user_agent()
+        if ua:
+            headers["User-Agent"] = ua
+        try:
+            res = web.get("%s/%s" % (endpoint.rsplit("/", 1)[0], path), headers=headers,
+                          timeout=(10, 30))
+        except Exception:
+            return None
+        if 'data-bot-protect="forced"' in (res.text or ""):
+            return None
+        return res.text
+
+    @staticmethod
+    def _own_villages():
+        """{village_id: (x, y)} for our villages, from the world map and the
+        bot's village snapshots (which say whose they are)."""
+        managed = DataReader.cache_grab("managed")
+        owners = {str((v.get("public") or {}).get("owner")) for v in managed.values()
+                  if (v.get("public") or {}).get("owner")}
+        world = DataReader.world_villages()
+        own = {vid: (int(v["x"]), int(v["y"])) for vid, v in world.items()
+               if str(v.get("owner")) in owners}
+        for vid, v in managed.items():
+            loc = (v.get("public") or {}).get("location")
+            if loc and len(loc) == 2:
+                own.setdefault(str(vid), (int(loc[0]), int(loc[1])))
+        return own
+
+    @staticmethod
+    def noble_view(targets):
+        """The commands on each target (ours and the tribe's), annotated with
+        the gap in front of each and whether an attack is free to follow."""
+        if nobleplan is None:
+            return {"ok": False, "error": "unavailable"}
+        world = DataReader.world_villages()
+        by_xy = {(int(v["x"]), int(v["y"])): (vid, v) for vid, v in world.items()}
+        own = DataReader._own_villages()
+        home = next(iter(own), None)
+        if not home:
+            return {"ok": False, "error": "no own village known yet"}
+        players = DataReader.world_players()
+        now = time.time() * 1000
+        out = []
+        for t in targets:
+            vid, v = by_xy.get(tuple(t), (None, None))
+            if not vid:
+                out.append({"target": list(t), "error": "unknown village"})
+                continue
+            html = DataReader._game_get("game.php?village=%s&screen=info_village&id=%s" % (home, vid))
+            if html is None:
+                out.append({"target": list(t), "error": "could not read the village page (logged out?)"})
+                continue
+            cmds = nobleplan.annotate(nobleplan.parse_target_page(html, now))
+            out.append({"target": list(t), "id": vid, "name": v.get("name"),
+                        "owner": players.get(str(v.get("owner"))) or v.get("owner"),
+                        "commands": [c for c in cmds if c["arrival_ms"] > now]})
+        return {"ok": True, "targets": out}
+
+    @staticmethod
+    def noble_plan(body):
+        """Plan nobles from our villages behind the free attacks on the given
+        targets. body: targets [[x,y]], reserve (nobles kept home per village),
+        villages (optional ids to use), after_ms, escort ("min" or {unit: n}),
+        clears_only, latest ("HH:MM", no landing after), lead_seconds."""
+        if nobleplan is None:
+            return {"ok": False, "error": "unavailable"}
+        targets = [tuple(int(v) for v in t) for t in body.get("targets") or []]
+        view = DataReader.noble_view(targets)
+        if not view.get("ok"):
+            return view
+        now = time.time() * 1000
+        anchors = []
+        for t in view["targets"]:
+            cmds = t.get("commands") or []
+            nobles_here = sum(1 for c in cmds if c["noble"])
+            for c in cmds:
+                if c["free"] and (c["size"] == "large" or not body.get("clears_only")):
+                    anchors.append({"target": tuple(t["target"]), "arrival_ms": c["arrival_ms"],
+                                    "clear": c["size"] == "large", "nobles_on_target": nobles_here})
+        own = DataReader._own_villages()
+        try:
+            with open(DataReader.data_path("cache", "troops_moving.json")) as handle:
+                troops = (json.load(handle) or {}).get("by_village") or {}
+        except (OSError, ValueError):
+            troops = {}
+        reserve = int(body.get("reserve") or 0)
+        allowed = {str(v) for v in body.get("villages") or []}
+        sources = {}
+        for vid, entry in troops.items():
+            units = (entry or {}).get("own") or {}
+            free = int(units.get("snob") or 0) - reserve
+            if free < 1 or vid not in own or (allowed and vid not in allowed):
+                continue
+            sources[vid] = {"xy": own[vid], "nobles": free, "stock": dict(units)}
+        ws, us, speeds = DataReader.world_speeds()
+        snob = speeds.get("snob") or 35
+
+        def travel(vid, target):
+            return unit_travel_seconds(nobleplan.distance(sources[vid]["xy"], target), snob, ws, us)
+
+        latest = None
+        if body.get("latest"):
+            hh, mm = (int(x) for x in str(body["latest"]).split(":"))
+            day = time.localtime()
+            latest = int(time.mktime((day.tm_year, day.tm_mon, day.tm_mday, hh, mm, 0, 0, 0, -1)) * 1000)
+            if latest < now:
+                latest += 86400_000
+        busy = [(float(c.get("arrival_ts", 0)) - float(c.get("travel_seconds") or 0)) * 1000.0
+                for c in attack_scheduler.load_schedule(path=DataReader.schedule_path())
+                if c.get("status") == "pending" and c.get("travel_seconds")]
+        settings = {"after_ms": int(body.get("after_ms") or 8),
+                    "min_pop": int(body.get("min_pop") or 307),
+                    "escort": body.get("escort") if isinstance(body.get("escort"), dict) else "min",
+                    "lead_ms": int(float(body.get("lead_seconds") or 120) * 1000),
+                    "latest_ms": latest}
+        rows = nobleplan.plan(anchors, sources, travel, now, settings, busy)
+        names = {vid: (DataReader.world_villages().get(vid) or {}).get("name") or vid for vid in sources}
+        for r in rows:
+            r["village_name"] = names.get(r["village_id"], r["village_id"])
+        return {"ok": True, "rows": rows, "view": view["targets"],
+                "sources": {v: {"name": names.get(v), "nobles": s["nobles"]} for v, s in sources.items()},
+                "anchors": len(anchors)}
+
+    @staticmethod
+    def noble_queue(rows, max_ms=40, miss="keep"):
+        """Queue planned nobles in the attack scheduler, each guarded: read back
+        after the send and kept or recalled by where it lands behind its attack."""
+        results = []
+        for r in rows or []:
+            entry, error = DataReader.schedule_create(
+                origin_id=r.get("village_id"), target_x=r["target"][0], target_y=r["target"][1],
+                units=r.get("units") or {}, arrival_ts=float(r["arrival_ms"]) / 1000.0,
+                guard={"after_ms": r.get("after_ms"), "max_ms": max_ms, "miss": miss})
+            results.append({"ok": error is None, "error": error, "id": (entry or {}).get("id"),
+                            "notes": (entry or {}).get("notes") or []})
+        return {"ok": True, "queued": sum(1 for x in results if x["ok"]), "results": results}
 
     @staticmethod
     def world_villages():

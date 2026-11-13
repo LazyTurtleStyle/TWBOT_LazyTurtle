@@ -794,22 +794,45 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
 
 
 def _read_back(wrapper, clock, command, arrival, lead_ms):
-    """Where the (first) command really landed, as '+n ms' text; records the
-    landing for calibration. '' when it could not be read."""
+    """Where the (first) command really landed: (landed_ms, cancel_url, text).
+    Records the landing for calibration. (None, None, '') when it could not be
+    read."""
     try:
         from game import csnipe
         aim_ms = int(round(arrival * 1000))
-        _cid, landed_ms, _cancel = csnipe._locate_outgoing(
+        _cid, landed_ms, cancel_url = csnipe._locate_outgoing(
             wrapper, clock, command.get("origin_id"), command.get("target_x"),
             command.get("target_y"), aim_ms)
     except Exception as exc:  # reading back is a bonus, never a failure
         logger.debug("read-back failed: %s", exc)
-        return ""
+        return None, None, ""
     if landed_ms is None:
-        return ""
+        return None, cancel_url, ""
     delta = landed_ms - aim_ms
     _record_landing(delta + lead_ms, time.time())
-    return "landed %+dms vs the aim" % delta
+    return landed_ms, cancel_url, "landed %+dms vs the aim" % delta
+
+
+def guard_verdict(guard, landed_ms):
+    """(keep, text) for a guarded command - one meant to land just behind
+    another command (its `after_ms`). Pure.
+
+    It is in place when it lands after that command and at most max_ms behind
+    it. Outside, `miss` decides: "keep" leaves it walking (a noble that landed
+    a little off is still a noble), "cancel" recalls it."""
+    after = int(guard.get("after_ms") or 0)
+    max_ms = int(guard.get("max_ms") or 0)
+    if landed_ms is None:
+        return True, "could not read where it landed"
+    behind = int(landed_ms) - after
+    if 0 < behind <= max_ms:
+        return True, "lands %dms behind its attack" % behind
+    where = ("%dms behind its attack, outside the %dms" % (behind, max_ms)
+             if behind > 0 else "%s its attack" % (
+                 "on the same ms as" if behind == 0 else "%dms in front of" % -behind))
+    if (guard.get("miss") or "keep") == "cancel":
+        return False, "lands " + where
+    return True, "lands " + where + " - kept"
 
 
 def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
@@ -837,12 +860,20 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
         return ok, msg
     msg = "%s sent (server travel %ds; %s)" % (
         "support" if support else "attack", duration, aimed_on)
+    guard = command.get("guard")
     if readback is None:
-        readback = readback_due(time.time())
+        readback = bool(guard) or readback_due(time.time())
     if readback and duration > 0 and arrival > 0:
-        landed = _read_back(wrapper, clock, command, arrival, lead_ms)
+        landed_ms, cancel_url, landed = _read_back(wrapper, clock, command, arrival, lead_ms)
         if landed:
             msg += " - " + landed
+        if guard:
+            keep, verdict = guard_verdict(guard, landed_ms)
+            msg += " - " + verdict
+            if not keep:
+                recalled = bool(cancel_url) and wrapper.get_url(cancel_url) is not None
+                return False, msg + (" - recalled" if recalled
+                                     else " - could NOT be recalled, it is walking")
     return ok, msg
 
 
@@ -970,7 +1001,7 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
     message = "train sent: %d/%d waves (server travel %ds; %s)" % (
         len(sent), len(waves), duration, aimed_on)
     if 1 in sent and duration > 0 and arrival > 0 and readback_due(time.time()):
-        landed = _read_back(wrapper, clock, command, arrival, lead_ms)
+        landed = _read_back(wrapper, clock, command, arrival, lead_ms)[2]
         if landed:
             message += " - wave 1 " + landed
     for detail in notes + errors:
