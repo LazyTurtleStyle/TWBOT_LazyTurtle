@@ -94,6 +94,29 @@ def test_anti_plan_biggest_gap_first_with_a_rate_limit():
     assert all(r["arrival_ms"] == r["before_ms"] - 5 for r in rows)
 
 
+def test_same_ms_counts_as_zero_and_the_label():
+    page = "<table>%s</table>" % "".join([
+        row(["attack_small", "snob"], "21:00:00.100", own=True),
+        row(["attack_large"], "21:00:00.100")])
+    cmds = P.annotate(P.parse_target_page(page, NOW))
+    noble = [c for c in cmds if c["noble"]][0]
+    assert noble["gap_ms"] == 0, cmds
+    assert P.ms_label((528, 504), 0) == "528|504 [0 ms]"
+    assert P.ms_label((528, 504), None) == "528|504"
+
+
+def test_night_bonus_window_wraps_midnight_and_skips_anchors():
+    at = lambda h, m: int(time.mktime((2026, 11, 13, h, m, 0, 0, 0, -1)) * 1000)
+    assert P.in_window(at(23, 30), "23:00-07:00") and P.in_window(at(6, 59), "23:00-07:00")
+    assert not P.in_window(at(22, 59), "23:00-07:00") and not P.in_window(at(7, 0), "23:00-07:00")
+    assert P.in_window(at(21, 0), "21:00-05:00")
+    anchors = [{"target": (500, 500), "arrival_ms": at(23, 10), "clear": True, "night": "23:00-07:00"},
+               {"target": (500, 500), "arrival_ms": at(22, 50), "clear": True, "night": "23:00-07:00"}]
+    sources = {"A": {"xy": (500, 501), "nobles": 2, "stock": {"spear": 999}}}
+    rows = P.plan(anchors, sources, lambda v, t: 60, at(20, 0), {"village_gap_ms": 0})
+    assert [r["after_ms"] for r in rows] == [at(22, 50)], rows
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
