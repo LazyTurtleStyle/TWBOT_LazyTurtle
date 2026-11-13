@@ -96,6 +96,68 @@ MAX_CLOCK_CORRECTION = 3.0
 PRESTAGE_PER_WAVE = 12
 
 
+# Re-read the server clock this long before each launch, on the connection the
+# launch then uses. The pre-stage reading is ~15s old by the launch and was
+# taken over rally-point pages whose round trips say little about the bare
+# launch request; aimed on it, a noble landed 72ms early on 2026-11-13, while
+# the noble-spam sender (fresh reading just before the send) landed within
+# ~15ms all evening.
+PRESYNC_SECONDS = 3.0
+# The game processes one player's sends at least 100ms apart, whatever village
+# or target (measured on nl116, 2026-11-12): a send queued closer than this to
+# another lands 100ms late. Kept a little wider for the jitter.
+SEND_SPACING_MS = 150
+# Landings read back after a send tune the next launches (median of the recent
+# ones), the way the snipe engine does. Only a sample is read back - each costs
+# two requests - so at most one per this many seconds.
+CALIBRATION_FILE = "cache/sched_calibration.json"
+CALIBRATION_SAMPLES = 15
+CALIBRATION_MAX_AGE = 3 * 3600
+CALIBRATION_CAP_MS = 300
+READBACK_EVERY_SECONDS = 60
+
+
+def calibration_lead_ms(samples, now, network_lead=0.0):
+    """Extra lead in ms (positive = fire earlier) from recent landings. Pure.
+
+    Each sample's raw_ms is how late that send landed with no lead at all; the
+    median of the recent ones becomes the total lead, less what network_lead
+    already gives. No recent samples: 0, the configured lead alone."""
+    recent = [x for x in samples or []
+              if now - x.get("when", 0) <= CALIBRATION_MAX_AGE
+              and abs(x.get("raw_ms", 0)) <= CALIBRATION_CAP_MS]
+    recent = sorted(recent, key=lambda x: x["when"])[-CALIBRATION_SAMPLES:]
+    if not recent:
+        return 0.0
+    raws = sorted(x["raw_ms"] for x in recent)
+    mid = len(raws) // 2
+    median = raws[mid] if len(raws) % 2 else (raws[mid - 1] + raws[mid]) / 2.0
+    return median - network_lead * 1000.0
+
+
+def _calibration():
+    data = FileManager.load_json_file(CALIBRATION_FILE) or {}
+    return data.get("samples") or [], data.get("last_readback", 0)
+
+
+def _record_landing(raw_ms, now):
+    samples, _ = _calibration()
+    samples = (samples + [{"when": now, "raw_ms": raw_ms}])[-50:]
+    FileManager.save_json_file({"samples": samples, "last_readback": now},
+                               CALIBRATION_FILE)
+
+
+def readback_due(now):
+    """Whether this send should be read back (a sample every READBACK_EVERY_SECONDS)."""
+    _, last = _calibration()
+    return now - (last or 0) >= READBACK_EVERY_SECONDS
+
+
+def send_conflicts(send_ms, others_ms, spacing=SEND_SPACING_MS):
+    """The other send moments within `spacing` ms of this one. Pure."""
+    return [o for o in others_ms if o is not None and abs(o - send_ms) < spacing]
+
+
 def command_prestage(command, lead=PRESTAGE_SECONDS):
     """Seconds before its send moment that this command must be claimed.
 
@@ -699,38 +761,100 @@ def send_command(wrapper, origin_id, x, y, units):
     return fire_command(wrapper, origin_id, confirm_data, expect="attack")
 
 
-def execute_timed(wrapper, command, network_lead=NETWORK_LEAD):
+def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
+                  network_lead, command_id, expect):
+    """Wait for the launch moment, re-reading the server clock PRESYNC_SECONDS
+    before it, then fire every prepared confirm back-to-back. Returns
+    (results, aimed_on, lead_ms): results is [(ok, msg)] per confirm."""
+    aimed_on = "not timed - no travel time on the confirm page"
+    lead_ms = network_lead * 1000.0
+    if duration > 0 and arrival > 0:
+        correction = calibration_lead_ms(_calibration()[0], time.time(), network_lead)
+        lead = network_lead + correction / 1000.0
+        lead_ms = lead * 1000.0
+        wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
+        if wait > PRESYNC_SECONDS + 0.5:
+            time.sleep(wait - PRESYNC_SECONDS)
+            before = clock.offset_ms
+            clock.sync(wrapper, "game.php?village=%s&screen=overview" % origin)
+            if clock.offset_ms is None:
+                clock.offset_ms = before
+            wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
+            aimed_on += ", re-synced %.0fs before" % PRESYNC_SECONDS
+        if correction:
+            aimed_on += ", calibrated %+dms" % round(correction)
+        if wait > 0:
+            time.sleep(wait)
+        elif wait < -2:
+            # Claimed too late to hit the window (e.g. prepare was slow); send
+            # anyway but report how far off the launch is.
+            logger.warning("Scheduled attack %s launching %.1fs late", command_id, -wait)
+    results = [fire_command(wrapper, origin, cd, expect=expect) for cd in confirm_list]
+    return results, aimed_on, lead_ms
+
+
+def _read_back(wrapper, clock, command, arrival, lead_ms):
+    """Where the (first) command really landed, as '+n ms' text; records the
+    landing for calibration. '' when it could not be read."""
+    try:
+        from game import csnipe
+        aim_ms = int(round(arrival * 1000))
+        _cid, landed_ms, _cancel = csnipe._locate_outgoing(
+            wrapper, clock, command.get("origin_id"), command.get("target_x"),
+            command.get("target_y"), aim_ms)
+    except Exception as exc:  # reading back is a bonus, never a failure
+        logger.debug("read-back failed: %s", exc)
+        return ""
+    if landed_ms is None:
+        return ""
+    delta = landed_ms - aim_ms
+    _record_landing(delta + lead_ms, time.time())
+    return "landed %+dms vs the aim" % delta
+
+
+def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
+                  prepared=None):
     """Prepare a command, then fire it so the troops LAND at command['arrival_ts'].
 
     The wait is computed from the server's reported duration (not our estimate),
     so arrival accuracy is limited only by the final request's latency/jitter,
-    not by travel-time rounding. Returns (ok, message)."""
+    not by travel-time rounding. The server clock is read again just before the
+    launch, and a sample of sends is read back to calibrate the lead.
+    `prepared` = (clock, confirm_data, duration) when run_due already did the
+    rally-point steps. Returns (ok, message)."""
+    if prepared is None:
+        prepared = prepare_timed(wrapper, command)
+    clock, confirm_data, duration, err = prepared
+    if err:
+        return False, err
+    arrival = float(command.get("arrival_ts", 0))
+    support = bool(command.get("support"))
+    results, aimed_on, lead_ms = _aim_and_fire(
+        wrapper, clock, command.get("origin_id"), arrival, duration, [confirm_data],
+        network_lead, command.get("id"), "support" if support else "attack")
+    ok, msg = results[0]
+    if not ok:
+        return ok, msg
+    msg = "%s sent (server travel %ds; %s)" % (
+        "support" if support else "attack", duration, aimed_on)
+    if readback is None:
+        readback = readback_due(time.time())
+    if readback and duration > 0 and arrival > 0:
+        landed = _read_back(wrapper, clock, command, arrival, lead_ms)
+        if landed:
+            msg += " - " + landed
+    return ok, msg
+
+
+def prepare_timed(wrapper, command):
+    """The rally-point steps of a single timed command, done ahead of its
+    launch: (clock, confirm_data, duration, error)."""
     clock = GameClock()
     confirm_data, duration, err = prepare_command(
         wrapper, command.get("origin_id"), command.get("target_x"),
         command.get("target_y"), command.get("units") or {},
         support=bool(command.get("support")), clock=clock)
-    if err:
-        return False, err
-
-    arrival = float(command.get("arrival_ts", 0))
-    aimed_on = "not timed - no travel time on the confirm page"
-    if duration > 0 and arrival > 0:
-        wait, aimed_on = launch_wait(arrival, duration, network_lead, clock,
-                                     command.get("id"))
-        if wait > 0:
-            time.sleep(wait)
-        elif wait < -2:
-            # We were claimed too late to hit the window (e.g. prepare was slow);
-            # send anyway but report how far off the launch is.
-            logger.warning("Scheduled attack %s launching %.1fs late",
-                           command.get("id"), -wait)
-    ok, msg = fire_command(wrapper, command.get("origin_id"), confirm_data,
-                           expect="support" if command.get("support") else "attack")
-    if ok:
-        msg = "%s sent (server travel %ds; %s)" % (
-            "support" if command.get("support") else "attack", duration, aimed_on)
-    return ok, msg
+    return clock, confirm_data, duration, err
 
 
 def resolve_train_waves(wrapper, origin_id, units, spec, notes):
@@ -831,30 +955,24 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
 
     arrival = float(command.get("arrival_ts", 0))
     duration = prepared[0][2]
-    aimed_on = "not timed - no travel time on the confirm page"
-    if duration > 0 and arrival > 0:
-        wait, aimed_on = launch_wait(arrival, duration, network_lead, clock,
-                                     command.get("id"))
-        if wait > 0:
-            time.sleep(wait)
-        elif wait < -2:
-            logger.warning("Noble train %s launching %.1fs late",
-                           command.get("id"), -wait)
-
-    started = time.time()
+    results, aimed_on, lead_ms = _aim_and_fire(
+        wrapper, clock, origin, arrival, duration, [p[1] for p in prepared],
+        network_lead, command.get("id"), "attack")
     sent, errors = [], list(failed)
-    for index, confirm_data, _duration in prepared:
-        ok, msg = fire_command(wrapper, origin, confirm_data, expect="attack")
+    for (index, _cd, _duration), (ok, msg) in zip(prepared, results):
         if ok:
             sent.append(index + 1)
         else:
             errors.append("wave %d: %s" % (index + 1, msg))
-    spread = int((time.time() - started) * 1000)
 
     if not sent:
         return False, "no wave left the village (%s)" % ("; ".join(errors) or "unknown")
-    message = "train sent: %d/%d waves over %dms (server travel %ds; %s)" % (
-        len(sent), len(waves), spread, duration, aimed_on)
+    message = "train sent: %d/%d waves (server travel %ds; %s)" % (
+        len(sent), len(waves), duration, aimed_on)
+    if 1 in sent and duration > 0 and arrival > 0 and readback_due(time.time()):
+        landed = _read_back(wrapper, clock, command, arrival, lead_ms)
+        if landed:
+            message += " - wave 1 " + landed
     for detail in notes + errors:
         message += " - %s" % detail
     return True, message
@@ -865,21 +983,48 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
     (pending -> sending) atomically so it fires exactly once, prepared, fired at
     the precise moment, then marked sent/failed. Returns the number sent.
 
-    Claimed commands are handled soonest-first; note they fire sequentially, so
-    two separately queued commands due within the same prestage window are not
-    frame-accurate relative to each other. Waves that must leave together belong
-    in one command's `waves` list, which is prepared up front and fired
-    back-to-back (see execute_timed_train) - that is how a noble train is sent."""
+    All single commands claimed together are prepared FIRST and only then fired,
+    soonest first, each at its own moment: preparing one while another's launch
+    moment passes is how two commands due seconds apart used to leave the second
+    one late. Trains still run one at a time (their waves are already fired
+    back-to-back from one prepare). Two launches closer than SEND_SPACING_MS
+    get a warning in the result: the game will push the later one 100ms."""
     sent = 0
     claimed = sorted(claim_due(path=path, lead=lead),
                      key=lambda c: float(c.get("send_ts", 0)))
-    for c in claimed:
+    singles = [c for c in claimed if not c.get("waves")]
+    trains = [c for c in claimed if c.get("waves")]
+    prepared = {}
+    for c in singles:
+        try:
+            prepared[c.get("id")] = prepare_timed(wrapper, c)
+        except Exception as exc:
+            prepared[c.get("id")] = (None, None, 0, "exception: %s" % exc)
+
+    def launch_ms(c):
+        clock, _cd, duration, err = prepared.get(c.get("id")) or (None, None, 0, "x")
+        if err or not duration:
+            return None
+        return float(c.get("arrival_ts", 0)) * 1000.0 - duration * 1000.0
+
+    def when(c):
+        return launch_ms(c) or float(c.get("send_ts", 0)) * 1000.0
+
+    moments = {c.get("id"): launch_ms(c) for c in singles}
+    for c in sorted(trains + singles, key=when):
         cid = c.get("id")
         try:
             if c.get("waves"):
                 ok, msg = execute_timed_train(wrapper, c, network_lead=network_lead)
             else:
-                ok, msg = execute_timed(wrapper, c, network_lead=network_lead)
+                ok, msg = execute_timed(wrapper, c, network_lead=network_lead,
+                                        prepared=prepared.get(cid))
+                mine = launch_ms(c)
+                if ok and mine is not None:
+                    close = send_conflicts(mine, [m for k, m in moments.items() if k != cid])
+                    if close:
+                        msg += " - another send %dms away: the game spaces sends 100ms" \
+                               % min(abs(m - mine) for m in close)
         except Exception as exc:  # never let one bad command kill the loop
             ok, msg = False, "exception: %s" % exc
         _set_status(cid, "sent" if ok else "failed", path=path,
