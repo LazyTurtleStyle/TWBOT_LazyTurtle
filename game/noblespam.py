@@ -297,7 +297,8 @@ def read_attacks(wrapper, clock, village_id):
                      "&mode=commands&type=attack&page=-1&group=0" % village_id)
     if res is None:
         return []
-    now_ms = clock.server_now_ms()
+    # A logged-out session answers with a page that has no game state.
+    now_ms = clock.server_now_ms() if clock.offset_ms is not None else time.time() * 1000
     soup = BeautifulSoup(res.text, "html.parser")
     table = soup.find("table", id="commands_table")
     if not table:
