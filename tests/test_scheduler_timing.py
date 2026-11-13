@@ -69,6 +69,17 @@ def test_run_due_prepares_everything_before_firing_in_launch_order():
     assert "spaces sends 100ms" in statuses["b"], statuses
 
 
+def test_guard_keeps_a_noble_inside_its_window():
+    g = {"after_ms": 1000, "max_ms": 40, "miss": "cancel"}
+    assert A.guard_verdict(g, 1008)[0] is True
+    assert A.guard_verdict(g, 1040)[0] is True
+    assert A.guard_verdict(g, 1041)[0] is False      # too far behind
+    assert A.guard_verdict(g, 999)[0] is False       # in front of its attack
+    assert A.guard_verdict(g, 1000)[0] is False      # same ms: a coin flip
+    assert A.guard_verdict(g, None)[0] is True       # unread: never recall blind
+    assert A.guard_verdict(dict(g, miss="keep"), 990)[0] is True
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):
