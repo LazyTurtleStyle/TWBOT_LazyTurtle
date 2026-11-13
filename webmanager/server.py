@@ -713,6 +713,27 @@ def nobles_queue():
                                           miss=body.get("miss") or "keep"))
 
 
+@app.route('/app/antisnipe/plan', methods=['POST'])
+def antisnipe_plan():
+    """Anti-snipe tries in front of the nobles on the given targets (no side effects)."""
+    return jsonify(DataReader.antisnipe_plan(request.get_json(silent=True) or {}))
+
+
+@app.route('/app/antisnipe/queue', methods=['POST'])
+def antisnipe_queue():
+    """Queue planned anti-snipe tries in the scheduler, guarded per noble."""
+    body = request.get_json(silent=True) or {}
+    return jsonify(DataReader.antisnipe_queue(body.get("rows") or [],
+                                              done_ms=int(body.get("done_ms") or 10)))
+
+
+@app.route('/app/village/groups', methods=['GET'])
+def village_groups_list():
+    """The account's village groups (id, name, size) for pickers."""
+    return jsonify([{"id": g.get("id"), "name": g.get("name"), "size": len(g.get("villages") or [])}
+                    for g in DataReader.village_groups()])
+
+
 @app.route('/app/attack/templates/refresh', methods=['GET', 'POST'])
 def attack_templates_refresh():
     """Ask the bot to re-read the in-game troop templates on its next pass."""

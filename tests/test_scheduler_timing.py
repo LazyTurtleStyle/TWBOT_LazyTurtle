@@ -80,6 +80,33 @@ def test_guard_keeps_a_noble_inside_its_window():
     assert A.guard_verdict(dict(g, miss="keep"), 990)[0] is True
 
 
+def test_anti_snipe_stays_only_when_it_shrinks_the_gap():
+    g = {"before_ms": 1000, "max_ms": 30}
+    assert A.guard_before_verdict(g, 990)[0] is True          # 10ms in front
+    assert A.guard_before_verdict(g, 971)[0] is True          # 29ms: still better
+    assert A.guard_before_verdict(g, 970)[0] is False         # 30ms: no better
+    assert A.guard_before_verdict(g, 1000)[0] is False        # same ms as the noble
+    assert A.guard_before_verdict(g, 1005)[0] is False        # behind it
+    assert A.guard_before_verdict(g, None)[0] is False        # unread: recall
+
+
+def test_a_kept_anti_snipe_tightens_or_closes_its_group():
+    import json
+    import tempfile
+    path = os.path.join(tempfile.mkdtemp(), "q.json")
+    mk = lambda cid, group, max_ms: {"id": cid, "status": "pending",
+                                     "guard": {"before_ms": 1, "max_ms": max_ms, "group": group, "done_ms": 10}}
+    with open(path, "w") as fh:
+        json.dump({"commands": [mk("a", "n1", 30), mk("b", "n1", 30), mk("c", "n2", 30)]}, fh)
+    A._tighten_group(mk("a", "n1", 30), 18, path=path)
+    q = {c["id"]: c for c in A.load_schedule(path=path)}
+    assert q["b"]["guard"]["max_ms"] == 18 and q["b"]["status"] == "pending"
+    assert q["c"]["guard"]["max_ms"] == 30
+    A._tighten_group(mk("a", "n1", 30), 6, path=path)
+    q = {c["id"]: c for c in A.load_schedule(path=path)}
+    assert q["b"]["status"] == "cancelled" and q["c"]["status"] == "pending"
+
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

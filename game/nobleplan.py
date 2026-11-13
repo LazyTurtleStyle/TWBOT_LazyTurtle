@@ -71,12 +71,13 @@ def parse_target_page(html, now_ms):
         if not arrival:
             continue
         size = attack[0].replace("attack_", "") if "_" in attack[0] else "small"
-        link = cells[0].find("a", href=re.compile(r"screen=info_command"))
+        # only our own commands carry the rename (quickedit) control
+        own = bool(cells[0].find(class_=re.compile(r"quickedit")))
         out.append({
             "arrival_ms": arrival,
             "size": size,
             "noble": "snob" in icons,
-            "own": bool(link and "type=own" in link.get("href", "")),
+            "own": own,
             "label": cells[0].get_text(" ", strip=True)[:80],
         })
     return sorted(out, key=lambda c: c["arrival_ms"])
@@ -175,3 +176,86 @@ def noble_travel(distance, base_minutes, world_speed, unit_speed):
 
 def distance(a, b):
     return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+# -- anti-snipes ---------------------------------------------------------------
+
+# Never defensive units: an anti-snipe is an attack, and the def stays home.
+ANTI_MAX = {"axe": 500, "light": 200, "marcher": 100, "heavy": 100}
+POP = {"axe": 1, "light": 4, "marcher": 5, "heavy": 6}
+
+
+def anti_options(stock, maxima, min_pop):
+    """The anti-snipe sets a village can send, slowest first: everything it
+    may send (capped by maxima), then LC alone and heavy alone - each faster,
+    so a village too far for the full set may still make it with one of them."""
+    full = {u: min(int(maxima.get(u) or 0), int(stock.get(u) or 0)) for u in maxima}
+    full = {u: n for u, n in full.items() if n > 0}
+    out = []
+    if sum(POP.get(u, 1) * n for u, n in full.items()) >= min_pop:
+        out.append(full)
+    for unit in ("light", "heavy"):
+        need = -(-min_pop // POP[unit])
+        have = min(int(maxima.get(unit) or 0), int(stock.get(unit) or 0))
+        if have >= need and set(full) != {unit}:
+            out.append({unit: have})
+    return out
+
+
+def anti_plan(nobles, sources, travel_seconds, now_ms, settings, busy_sends=()):
+    """Anti-snipe tries in front of nobles, the largest gap first.
+
+    nobles: [{"key", "target": (x, y), "arrival_ms", "gap_ms"}]
+    sources: {village_id: {"xy": (x, y), "stock": {unit: n}}}
+    travel_seconds(village_id, target, units) -> seconds at that set's pace.
+    settings: aim_before_ms (default 5), tries (per noble), min_gap_ms (skip
+    nobles already this tight), min_pop, maxima, lead_ms, per_minute (sends),
+    village_gap_ms, spacing_ms.
+
+    Each try aims aim_before_ms in front of its noble; the scheduler keeps it
+    only when it shrinks the gap. Returns rows sorted by send moment."""
+    before = int(settings.get("aim_before_ms", 5))
+    tries = int(settings.get("tries", 4))
+    min_gap = int(settings.get("min_gap_ms", 11))
+    min_pop = int(settings.get("min_pop", 307))
+    maxima = settings.get("maxima") or ANTI_MAX
+    lead = int(settings.get("lead_ms", 90_000))
+    spacing = int(settings.get("spacing_ms", 150))
+    vgap = int(settings.get("village_gap_ms", 60_000))
+    per_minute = int(settings.get("per_minute") or 0)
+    rate_gap = 60_000 // per_minute if per_minute else 0
+    options = {v: anti_options(s.get("stock") or {}, maxima, min_pop) for v, s in sources.items()}
+    sends = [int(b) for b in busy_sends]
+    mine = []
+    by_village = {}
+    rows = []
+    for nb in sorted(nobles, key=lambda n: -(n.get("gap_ms") or 0)):
+        gap = nb.get("gap_ms")
+        if gap is not None and gap < min_gap:
+            continue
+        aim = nb["arrival_ms"] - before
+        cands = []
+        for vid, sets in options.items():
+            for units in sets:
+                send = aim - int(travel_seconds(vid, nb["target"], units)) * 1000
+                if send >= now_ms + lead:
+                    cands.append((send, vid, units))
+                    break
+        n = 0
+        for send, vid, units in sorted(cands, key=lambda c: -c[0]):
+            if n >= tries:
+                break
+            if any(abs(send - s) < spacing for s in sends):
+                continue
+            if rate_gap and any(abs(send - s) < rate_gap for s in mine):
+                continue
+            if any(abs(send - s) < vgap for s in by_village.get(vid, [])):
+                continue
+            sends.append(send)
+            mine.append(send)
+            by_village.setdefault(vid, []).append(send)
+            n += 1
+            rows.append({"village_id": vid, "target": list(nb["target"]), "group": nb["key"],
+                         "before_ms": nb["arrival_ms"], "arrival_ms": aim, "send_ms": send,
+                         "gap_ms": gap if gap is not None else 1_000_000, "units": dict(units)})
+    return sorted(rows, key=lambda r: r["send_ms"])
