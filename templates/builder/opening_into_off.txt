@@ -21,6 +21,8 @@ wood:5
 stone:5
 barracks:3
 farm:3
+main:4
+main:5
 smith:1
 iron:3
 barracks:4
