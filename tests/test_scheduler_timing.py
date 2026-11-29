@@ -47,7 +47,8 @@ def test_run_due_prepares_everything_before_firing_in_launch_order():
         A.readback_due = lambda now: False
         A._calibration = lambda: ([], 0)
 
-        def prep(wrapper, origin, x, y, units, support=False, clock=None, keep=None):
+        def prep(wrapper, origin, x, y, units, support=False, clock=None, keep=None,
+                 building=None):
             events.append(("prepare", origin))
             return {"x": x}, 100, None
 
