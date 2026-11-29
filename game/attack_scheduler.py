@@ -513,7 +513,7 @@ def launch_wait(arrival, duration, network_lead=NETWORK_LEAD, clock=None, comman
 
 
 def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
-                    keep=None):
+                    keep=None, building=None):
     """Open the rally point and run the confirm step, but do NOT launch yet.
 
     Returns (confirm_data, server_duration, error). confirm_data is the ready-to
@@ -686,7 +686,8 @@ def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
         if k == drop_key:
             continue
         confirm_data[k] = v
-    confirm_data.update({"building": "main", "h": wrapper.last_h})
+    # Catapult target: the wall unless the command names another building.
+    confirm_data.update({"building": building or "wall", "h": wrapper.last_h})
     if "x" not in confirm_data:
         confirm_data["x"] = x
     return confirm_data, duration, None
@@ -933,7 +934,8 @@ def prepare_timed(wrapper, command):
     confirm_data, duration, err = prepare_command(
         wrapper, command.get("origin_id"), command.get("target_x"),
         command.get("target_y"), command.get("units") or {},
-        support=bool(command.get("support")), clock=clock)
+        support=bool(command.get("support")), clock=clock,
+        keep=command.get("keep"), building=command.get("building"))
     return clock, confirm_data, duration, err
 
 
