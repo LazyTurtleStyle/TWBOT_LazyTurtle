@@ -89,6 +89,9 @@ class AttackManager:
     report_freshness_hours = 6
     # Report older than this (or no report at all) -> re-scout (A) instead of trusting it
     report_max_age_hours = 24
+    # Past report_max_age_hours, but the last report was safe -> B farm with its spy
+    # (scouts in the same trip) instead of a separate scout-only A run
+    stale_report_minimal = False
     # How long to wait before retrying a target we just sent a scout to (report still in transit)
     scout_wait = 900
 
@@ -239,8 +242,14 @@ class AttackManager:
         if self.repman:
             report_id, extra, age = self.repman.latest_for(vid, report_type="scout")
 
-        if report_id is None or age is None or age > self.report_max_age_hours * 3600:
-            # No report, or too old to trust at all -> re-scout
+        if report_id is None or age is None:
+            # Never scouted -> scout first
+            self._send(vid, kind="scout")
+            return
+
+        stale = age > self.report_max_age_hours * 3600
+        if stale and not self._stale_goes_minimal():
+            # Too old to trust at all -> re-scout
             self._send(vid, kind="scout")
             return
 
@@ -254,7 +263,7 @@ class AttackManager:
             self._send(vid, kind="scout")
             return
 
-        if age <= self.report_freshness_hours * 3600:
+        if not stale and age <= self.report_freshness_hours * 3600:
             # Safe and fresh enough to trust exact loot -> let Farm Assistant size the
             # attack to the loot (C), but only if those troops wouldn't die on the wall
             c_icon = icons.get("c")
@@ -276,7 +285,9 @@ class AttackManager:
                 return
             self._send(vid, kind="report", report_id=report_id)
         else:
-            # Safe, but the report is too old to trust the exact loot numbers -> minimal LC
+            # Safe, but the report is too old to trust the exact loot numbers -> minimal LC.
+            # A stale report only gets here with stale_report_minimal on: the spy in the
+            # B template re-scouts in the same trip instead of a separate scout run.
             b_icon = icons.get("b")
             if b_icon is not None and b_icon["disabled"]:
                 self.logger.debug("%s: B farm icon is disabled in-game, skipping", vid)
@@ -284,6 +295,16 @@ class AttackManager:
             if self.minimal_farm_too_risky(vid, extra):
                 return
             self._send(vid, kind="minimal")
+
+    def _stale_goes_minimal(self):
+        """Whether a target whose last scout report is too old gets a B farm (light
+        cavalry with a spy, re-scouting in the same trip) instead of a scout-only A run.
+        Only with stale_report_minimal on and a spy in the B template - without the spy
+        the report would never refresh and the target stays blind for good."""
+        if not self.stale_report_minimal:
+            return False
+        needs = self._template_for("minimal") or self.template_minimal_troops or {}
+        return int(needs.get("spy", 0) or 0) > 0
 
     def warn_if_other_troops(self, vid, troops, source):
         """

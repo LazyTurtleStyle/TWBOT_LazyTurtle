@@ -99,7 +99,7 @@
       },
       "stable": {
         "light": 150,
-        "spy": 50
+        "spy": 75
       }
     },
     "farm": [
@@ -125,7 +125,7 @@
       },
       "stable": {
         "light": 400,
-        "spy": 100
+        "spy": 200
       }
     },
     "farm": [

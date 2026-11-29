@@ -700,6 +700,9 @@ class Village:
         self.attack.report_max_age_hours = self.get_config(
             section="farms", parameter="report_max_age_hours", default=24
         )
+        self.attack.stale_report_minimal = self.get_config(
+            section="farms", parameter="stale_report_minimal", default=False
+        )
         self.attack.max_kind_refusals = self.get_config(
             section="farms", parameter="max_kind_refusals", default=3
         )
