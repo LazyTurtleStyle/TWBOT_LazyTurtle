@@ -51,6 +51,26 @@ def test_queued_levels_count_as_reached():
     assert bm.queued_level("wall") == 0
 
 
+class Res:
+    def in_need_of(self, kind):
+        return kind == "pop"
+
+
+def test_low_pop_with_the_farm_already_queued_does_not_loop():
+    """The farm bump used the built level while the queued one dropped it again."""
+    bm = builder([{"building": "farm", "level": 16, "ready_at": time.time() + 600}],
+                 levels={"farm": 15, "wood": 18})
+    bm.hold_for_scavenge = False
+    bm.max_lookahead = 2
+    bm.farm_priority_pop_pct = -1
+    bm.resman = Res()
+    bm.game_state = {"village": {"pop": 2200, "pop_max": 2216}}
+    bm.costs = {}
+    bm.queue = ["wood:19", "stone:16"]
+    assert bm.get_next_building_action() is False
+    assert bm.queue[0] == "farm:17"
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

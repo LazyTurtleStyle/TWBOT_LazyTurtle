@@ -333,12 +333,15 @@ class BuildingManager:
                 )
 
         if need_farm:
-            build_data = "farm:%d" % (int(self.levels["farm"]) + 1)
+            # Count a farm level already in the in-game queue, or the entry
+            # would be dropped as done right after it was put in front
+            farm_level = self.queued_level("farm")
+            build_data = "farm:%d" % (farm_level + 1)
             if (
                     len(self.queue)
                     and "farm"
                     not in [x.split(":")[0] for x in self.queue[0: self.max_lookahead]]
-                    and int(self.levels["farm"]) != 30
+                    and farm_level < 30
             ):
                 self.queue.insert(0, build_data)
                 self.logger.info("Adding farm in front of queue (%s)", reason)
