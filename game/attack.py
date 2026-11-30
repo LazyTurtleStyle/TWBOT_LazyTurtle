@@ -8,6 +8,7 @@ import ast
 import json
 import logging
 import random
+import re
 import time
 from datetime import datetime
 from datetime import timedelta
@@ -42,6 +43,11 @@ def parse_template_troops(value):
             raise ValueError("%r: %r is not a unit with a whole number" % (unit, count))
         troops[unit] = count
     return troops
+
+
+# The Farm Assistant template editor: template ids, and unit[template] fields
+_RE_TEMPLATE_IDS = re.compile(r'name="template\[(\d+)\]\[id\]"')
+_RE_TEMPLATE_UNITS = re.compile(r'name="([a-z]+)\[(\d+)\]"[^>]*value="(\d+)"')
 
 
 class AttackManager:
@@ -114,6 +120,10 @@ class AttackManager:
     farm_high_prio_wait = 1200
     farm_default_wait = 3600
     farm_low_prio_wait = 7200
+    # farms.night_farm: bigger B sends, less often, overnight (None = off)
+    night_farm = None
+    _night_active = False
+    _farm_page = ""
 
     def __init__(self, wrapper=None, village_id=None, troopmanager=None, map=None):
         """
@@ -149,6 +159,9 @@ class AttackManager:
             return False
         self.get_targets()
         self.farm_icons = self.fetch_farm_icons()
+        if self.apply_night_template():
+            # The icons and C forecasts follow the template, so read them again
+            self.farm_icons = self.fetch_farm_icons()
         self._kind_refusals = {}
         self._exhausted_kinds = set()
         # Limits the amount of villages that are farmed from the current village
@@ -176,6 +189,8 @@ class AttackManager:
             "report": self.farm_high_prio_wait,
             "minimal": self.farm_default_wait,
         }.get(cache_entry.get("kind"), self.scout_wait)
+        if self._night_active and cache_entry.get("kind") in ("report", "minimal"):
+            wait = int(wait * float((self.night_farm or {}).get("wait_factor", 1)))
 
         if self.repman:
             res_left, res = self.repman.has_resources_left(vid)
@@ -199,7 +214,86 @@ class AttackManager:
             return {}
         self._template_units = Extractor.farm_assistant_templates(res)
         self._units_home = Extractor.farm_assistant_units(res)
+        self._farm_page = getattr(res, "text", "") or ""
         return Extractor.farm_assistant_icons(res)
+
+    def in_night_window(self, now=None):
+        """Whether the clock is inside night_farm's start-end hours (may wrap
+        past midnight)."""
+        cfg = self.night_farm or {}
+        start, end = int(cfg.get("start", 22)), int(cfg.get("end", 7))
+        hour = time.localtime(now).tm_hour if now else time.localtime().tm_hour
+        if start <= end:
+            return start <= hour < end
+        return hour >= start or hour < end
+
+    def apply_night_template(self, now=None):
+        """Put the B template on night_farm's bigger troop set overnight, and
+        back on the day set in the morning. Returns True when it was changed.
+
+        Overnight the bot runs fewer, bigger farms: each target is left alone
+        wait_factor times longer and then emptied in one larger send, instead
+        of many small ones that each cost a request. The day template is taken
+        from the game the moment night starts and kept on disk, so whatever B
+        was set to by hand comes back unchanged.
+        """
+        cfg = self.night_farm or {}
+        if not cfg.get("enabled"):
+            self._night_active = False
+            return False
+        try:
+            tid = int(self.template_id_minimal)
+        except (TypeError, ValueError):
+            return False
+        current = self._template_units.get(tid)
+        if current is None or not self._farm_page:
+            return False
+        night = {u: int(n) for u, n in (cfg.get("minimal") or {}).items() if int(n) > 0}
+        if not night:
+            return False
+        self._night_active = self.in_night_window(now)
+        stored = FileManager.load_json_file("cache/farm_day_template.json") or {}
+        if self._night_active:
+            if current != night and not stored.get("units"):
+                FileManager.save_json_file({"units": current}, "cache/farm_day_template.json")
+            want = night
+        else:
+            want = stored.get("units")
+            if not want:
+                return False
+        self.template_minimal_troops = dict(want)
+        if current == want:
+            if not self._night_active and stored:
+                FileManager.save_json_file({}, "cache/farm_day_template.json")
+            return False
+        if not self._save_template(tid, want):
+            return False
+        self.logger.info("Farm template B set to the %s troops %s",
+                         "night" if self._night_active else "day", want)
+        if not self._night_active:
+            FileManager.save_json_file({}, "cache/farm_day_template.json")
+        return True
+
+    def _save_template(self, tid, units):
+        """Submit the Farm Assistant template editor with template tid set to
+        units and every other template exactly as the page showed it."""
+        data = {}
+        for other in _RE_TEMPLATE_IDS.findall(self._farm_page):
+            data[f"template[{other}][id]"] = other
+            data[f"template[{other}][new]"] = "0"
+        for unit, other, count in _RE_TEMPLATE_UNITS.findall(self._farm_page):
+            data[f"{unit}[{other}]"] = count
+            if int(other) == tid:
+                data[f"{unit}[{other}]"] = str(int(units.get(unit, 0)))
+        if f"template[{tid}][id]" not in data:
+            return False
+        url = (f"game.php?village={self.village_id}&screen=am_farm"
+               f"&action=edit_all&h={self.wrapper.last_h}")
+        res = self.wrapper.post_url(url, data=data)
+        if not res:
+            self.logger.warning("Could not save the Farm Assistant template")
+            return False
+        return True
 
     def _template_for(self, kind):
         """The troops an A ("scout") or B ("minimal") send takes, or None when

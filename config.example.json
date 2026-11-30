@@ -168,6 +168,13 @@
     "light_reports": false,
     "light_report_intel_hours": 3,
     "max_kind_refusals": 3,
+    "night_farm": {
+      "enabled": false,
+      "start": 22,
+      "end": 7,
+      "minimal": {"light": 5, "spy": 1},
+      "wait_factor": 3
+    },
     "gather_group_policies": {},
     "mass_scavenge": {
       "enabled": false,

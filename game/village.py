@@ -710,6 +710,9 @@ class Village:
         self.attack.max_kind_refusals = self.get_config(
             section="farms", parameter="max_kind_refusals", default=3
         )
+        self.attack.night_farm = self.get_config(
+            section="farms", parameter="night_farm", default=None
+        )
 
     def setup_attack_manager(self):
         """
