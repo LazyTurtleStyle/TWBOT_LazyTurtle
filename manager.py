@@ -52,11 +52,18 @@ class VillageManager:
             loot = {"wood": 0, "iron": 0, "stone": 0}
             total_loss_count = 0
             total_sent_count = 0
+            opened = 0
+            from_list = 0
             for report in reports_by_dest.get(farm, []):
                 # A partial/malformed report may lack the unit tables entirely
                 # (only populated when the attacker unit sub-tables parsed), so
                 # default to {} instead of KeyError-ing out of the whole loop.
                 extra = report.get("extra", {})
+                if extra.get("from_list"):
+                    # Recorded from the report list: no losses, troop counts unknown
+                    from_list += 1
+                elif extra.get("units_sent"):
+                    opened += 1
                 for unit, count in (extra.get("units_sent") or {}).items():
                     total_sent_count += count
                 for unit, count in (extra.get("units_losses") or {}).items():
@@ -72,6 +79,10 @@ class VillageManager:
                     # skip this report but leave a trace instead of swallowing it.
                     logger.debug("Skipping report with bad loot data on farm %s: %s", farm, exc)
             percentage_lost = 0
+            if from_list and opened:
+                # Count a list-recorded (lossless) report as an average send, or
+                # the loss rate is taken over the lossy reports only
+                total_sent_count += total_sent_count / opened * from_list
 
             if total_sent_count > 0:
                 percentage_lost = total_loss_count / total_sent_count * 100

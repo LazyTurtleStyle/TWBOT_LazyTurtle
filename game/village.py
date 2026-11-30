@@ -176,6 +176,10 @@ class Village:
             self.rep_man = ReportManager(
                 wrapper=self.wrapper, village_id=self.village_id
             )
+        ReportManager.light_reports = bool(self.get_config(
+            section="farms", parameter="light_reports", default=False))
+        ReportManager.light_intel_hours = self.get_config(
+            section="farms", parameter="light_report_intel_hours", default=3)
         self.rep_man.read(full_run=False)
 
         if not self.def_man:

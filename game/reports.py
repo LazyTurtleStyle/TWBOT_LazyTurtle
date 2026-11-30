@@ -33,6 +33,12 @@ class ReportManager:
     # done again, or a farm that killed one village's troops would keep being
     # hit by its neighbours until the next cycle.
     MAX_AGE = 20 * 60
+    # Green farm reports are recorded from the report list instead of being
+    # opened one by one (farms.light_reports). A report that carries a spy is
+    # still opened when the target's newest spy intel is older than this.
+    light_reports = False
+    light_intel_hours = 3
+    _coord_ids = None
 
     def __init__(self, wrapper=None, village_id=None):
         """
@@ -226,10 +232,15 @@ class ReportManager:
         new = 0
 
         ids = Extractor.report_table(result)
+        rows = Extractor.report_rows(result) if self.light_reports else {}
         for report_id in ids:
             if report_id in self.last_reports:
                 continue
             new += 1
+            light = self.light_entry(report_id, rows.get(report_id))
+            if light:
+                self.last_reports[report_id] = light
+                continue
             url = f"game.php?village={self.village_id}&screen=report&mode=all&group_id={group_id}&view={report_id}"
             data = self.wrapper.get_url(url)
             # Same as above: leave the report out of last_reports so a dropped
@@ -274,6 +285,54 @@ class ReportManager:
             )
             return self.read_group(group_id, page, full_run=full_run)
         return groups
+
+    @classmethod
+    def coord_ids(cls):
+        """Village id by "x|y" from the village cache, built once."""
+        if cls._coord_ids is None:
+            ids = {}
+            try:
+                names = FileManager.list_directory("cache/villages", ends_with=".json")
+            except OSError:
+                names = []
+            for name in names:
+                entry = FileManager.load_json_file(f"cache/villages/{name}") or {}
+                loc = entry.get("location")
+                if loc and entry.get("id") is not None:
+                    ids["%s|%s" % (loc[0], loc[1])] = str(entry["id"])
+            cls._coord_ids = ids
+        return cls._coord_ids
+
+    def light_entry(self, report_id, row):
+        """Record a green farm report from its row in the report list, or None
+        when it has to be opened after all.
+
+        The list already shows what farming reads from such a report: the dot
+        (green = nothing lost), the exact loot in the haul icon, and whether a
+        spy went along. Only a farm target (one we have a farm entry for) hit
+        without losses qualifies; anything else - losses, a player's village, a
+        spy whose intel is due - is opened as before.
+        """
+        if not row or row.get("dot") != "green" or row.get("loot") is None:
+            return None
+        coords = row.get("coords") or []
+        if len(coords) < 2:
+            return None
+        dest = self.coord_ids().get(coords[1])
+        if not dest or not FileManager.load_json_file(f"cache/attacks/{dest}.json"):
+            return None
+        if row.get("spy"):
+            _, _, age = self.latest_for(dest, report_type="scout")
+            if age is None or age > self.light_intel_hours * 3600:
+                return None
+        extra = {"loot": row["loot"], "from_list": True}
+        if row.get("when"):
+            extra["when"] = row["when"]
+        output = {"type": "attack", "origin": self.coord_ids().get(coords[0]),
+                  "dest": dest, "losses": {}, "extra": extra}
+        ReportCache.set_cache(report_id, output)
+        self.logger.debug("Recorded green farm report %s from the list", report_id)
+        return output
 
     def re_unit(self, inp):
         """
