@@ -490,6 +490,8 @@ class Village:
                 "%s as wanted units for current village", str(self.current_unit_entry["build"])
             )
             self.units.wanted = self.current_unit_entry["build"]
+        if self.current_unit_entry:
+            self.units.in_order = tuple(self.current_unit_entry.get("in_order", ()))
 
         if self.units.wanted_levels != {}:
             # Remove disabled units

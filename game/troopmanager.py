@@ -81,6 +81,10 @@ class TroopManager:
     can_gather = True
     can_fix_queue = True
     randomize_unit_queue = True
+    # Buildings whose units the template row wants recruited one after the
+    # other, in the order listed: the next unit waits until the one before it
+    # is complete
+    in_order = ()
 
     queue = []
     troops = {}
@@ -253,7 +257,8 @@ class TroopManager:
             return False
 
         run_selection = list(self.wanted[building].keys())
-        if self.randomize_unit_queue:
+        sequential = building in self.in_order
+        if self.randomize_unit_queue and not sequential:
             random.shuffle(run_selection)
 
         for wanted in run_selection:
@@ -275,6 +280,10 @@ class TroopManager:
                         building=building,
                 ):
                     return True
+                if sequential:
+                    self.logger.info(
+                        "%s: waiting to finish %s before the next unit", building, wanted)
+                    return False
 
         self.logger.info("Recruitment:%s up-to-date", building)
         return False
