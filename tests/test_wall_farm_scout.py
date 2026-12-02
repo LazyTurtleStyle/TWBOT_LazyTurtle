@@ -1,0 +1,68 @@
+"""Plain-assert checks for scouting wall barbs for a C farm: python3 tests/test_wall_farm_scout.py"""
+import logging
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from game.attack import AttackManager  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+HOUR = 3600
+
+
+class Reports:
+    def __init__(self, age, wall):
+        self.age, self.wall = age, wall
+
+    def latest_for(self, vid, report_type=None):
+        return "r1", {"buildings": {"wall": self.wall}, "resources": {"wood": "900"}}, self.age
+
+    def safe_to_engage(self, vid):
+        return 1
+
+
+def route(age, wall, max_wall=2):
+    am = AttackManager.__new__(AttackManager)
+    am.logger = logging.getLogger("Attacks")
+    am.repman = Reports(age, wall)
+    am.farm_icons = {}
+    am._template_units = {}
+    am.template_id_scout, am.template_id_minimal = 10, 11
+    am.template_minimal_troops = {"light": 1, "spy": 1}
+    am.stale_report_minimal = True
+    am.wall_farm_max_wall = max_wall
+    am.due_for_attack = lambda vid: True
+    sent = []
+    am._send = lambda vid, kind, report_id=None: sent.append(kind)
+    am.send_farm(({"id": "5"}, 0))
+    return sent[0] if sent else None
+
+
+def test_a_wall_barb_is_scouted_once_the_report_is_old():
+    assert route(8 * HOUR, wall=1) == "scout"
+    assert route(30 * HOUR, wall=2) == "scout"
+
+
+def test_a_wall_too_high_is_left_alone():
+    assert route(8 * HOUR, wall=5) is None
+
+
+def test_off_by_default():
+    assert route(8 * HOUR, wall=1, max_wall=0) is None
+
+
+def test_no_wall_still_gets_the_b_farm():
+    assert route(8 * HOUR, wall=0) == "minimal"
+
+
+if __name__ == "__main__":
+    failed = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print("ok  ", name)
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                print("FAIL", name, repr(e))
+    sys.exit(1 if failed else 0)

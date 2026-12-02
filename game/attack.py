@@ -100,6 +100,9 @@ class AttackManager:
     stale_report_minimal = False
     # Hours to leave a village alone after a scout run in which every spy died
     lost_scout_retry_hours = 24
+    # Barbs whose wall stops the B farm get a scout instead, so a fresh report
+    # lets a loot-sized C farm go in (0 = off; the highest wall that qualifies)
+    wall_farm_max_wall = 0
     # How long to wait before retrying a target we just sent a scout to (report still in transit)
     scout_wait = 900
 
@@ -397,8 +400,25 @@ class AttackManager:
                 self.logger.debug("%s: B farm icon is disabled in-game, skipping", vid)
                 return
             if self.minimal_farm_too_risky(vid, extra):
+                self._scout_for_wall_farm(vid, extra)
                 return
             self._send(vid, kind="minimal")
+
+    def _scout_for_wall_farm(self, vid, extra):
+        """A barb whose wall makes the small B farm too costly can still be worth
+        a C farm: sized to the loot it sends far more light cavalry, and the
+        loss per send drops with every one added. C needs a fresh report, which
+        a skipped barb never gets, so scout it - at most once per
+        report_freshness_hours, since only a report older than that gets here.
+        """
+        wall = (extra.get("buildings") or {}).get("wall")
+        if not self.wall_farm_max_wall or wall is None:
+            return
+        if int(wall) > int(self.wall_farm_max_wall):
+            return
+        self.logger.debug(
+            "%s: wall %s stops the B farm, scouting for a loot-sized C farm", vid, wall)
+        self._send(vid, kind="scout")
 
     def _stale_goes_minimal(self):
         """Whether a target whose last scout report is too old gets a B farm (light
