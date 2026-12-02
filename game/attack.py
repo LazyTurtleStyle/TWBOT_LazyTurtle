@@ -98,6 +98,8 @@ class AttackManager:
     # Past report_max_age_hours, but the last report was safe -> B farm with its spy
     # (scouts in the same trip) instead of a separate scout-only A run
     stale_report_minimal = False
+    # Hours to leave a village alone after a scout run in which every spy died
+    lost_scout_retry_hours = 24
     # How long to wait before retrying a target we just sent a scout to (report still in transit)
     scout_wait = 900
 
@@ -328,6 +330,14 @@ class AttackManager:
         vid = target["id"]
         if not self.due_for_attack(vid):
             return
+
+        if self.repman and self.lost_scout_retry_hours and hasattr(self.repman, "lost_scout_age"):
+            lost_age = self.repman.lost_scout_age(vid)
+            if lost_age is not None and lost_age < float(self.lost_scout_retry_hours) * 3600:
+                self.logger.debug(
+                    "%s: our last scout there died, leaving it alone for %.0fh more",
+                    vid, float(self.lost_scout_retry_hours) - lost_age / 3600)
+                return
 
         icons = self.farm_icons.get(vid, {})
 

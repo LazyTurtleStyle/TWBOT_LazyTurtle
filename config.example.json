@@ -168,6 +168,7 @@
     "light_reports": false,
     "light_report_intel_hours": 3,
     "max_kind_refusals": 3,
+    "lost_scout_retry_hours": 24,
     "night_farm": {
       "enabled": false,
       "start": 22,

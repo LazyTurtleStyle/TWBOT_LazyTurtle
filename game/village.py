@@ -712,6 +712,9 @@ class Village:
         self.attack.max_kind_refusals = self.get_config(
             section="farms", parameter="max_kind_refusals", default=3
         )
+        self.attack.lost_scout_retry_hours = self.get_config(
+            section="farms", parameter="lost_scout_retry_hours", default=24
+        )
         self.attack.night_farm = self.get_config(
             section="farms", parameter="night_farm", default=None
         )

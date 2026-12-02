@@ -103,6 +103,21 @@ class ReportManager:
         age_seconds = int(time.time()) - int(entry["extra"]["when"])
         return report_id, entry["extra"], age_seconds
 
+    def lost_scout_age(self, vid):
+        """Seconds since the latest report on vid, when that report is a scout
+        run in which every spy died - the village has defenders we cannot see.
+        None otherwise. Such reports carry the loss only in units_losses, so
+        safe_to_engage reads them as "no intel" and asks for another scout.
+        """
+        report_id, extra, age = self.latest_for(vid)
+        if report_id is None or age is None:
+            return None
+        sent = {u: int(n) for u, n in (extra.get("units_sent") or {}).items() if int(n)}
+        lost = {u: int(n) for u, n in (extra.get("units_losses") or {}).items() if int(n)}
+        if sent and set(sent) == {"spy"} and lost.get("spy", 0) >= sent["spy"]:
+            return age
+        return None
+
     def safe_to_engage(self, vid):
         """
         Calculates if a village is safe to engage without custom interaction
