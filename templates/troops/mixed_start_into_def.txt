@@ -137,7 +137,7 @@
       },
       "stable": {
         "light": 750,
-        "spy": 200
+        "spy": 400
       },
       "garage": {
         "ram": 30
