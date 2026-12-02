@@ -71,6 +71,16 @@ def test_invalid_report_refusals_are_told_apart():
     assert not AttackManager._invalid_report({"error": ["Niet genoeg eenheden beschikbaar"]})
 
 
+def test_a_newer_report_sends_b_without_trying_c():
+    am = AttackManager.__new__(AttackManager)
+    am.repman = Reports(HOUR, 0, {"wood": "900"})
+    am.repman.latest_for = lambda vid, report_type=None: (
+        ("r1", {"buildings": {"wall": 0}, "resources": {"wood": "900"}}, HOUR)
+        if report_type == "scout" else ("r2", {}, 60))
+    assert not am._report_is_latest("5", "r1")
+    assert am._report_is_latest("5", "r2")
+
+
 def test_no_wall_still_gets_the_b_farm():
     assert route(8 * HOUR, wall=0) == "minimal"
 

@@ -399,7 +399,12 @@ class AttackManager:
                 # Icon wasn't on the page (fetch failed, or target not listed) -> fall
                 # back to our own loot-based estimate
                 return
-            if self._send(vid, kind="report", report_id=report_id) != "invalid":
+            elif not self._report_is_latest(vid, report_id):
+                # Without an icon we cannot read the game's report id, and a newer
+                # report on the village makes ours one the game refuses
+                report_id = None
+            if report_id is not None and self._send(
+                    vid, kind="report", report_id=report_id) != "invalid":
                 return
             # The game farms C from a newer report than ours: B now, or for a
             # wall barb a scout, whose report is then the latest for the next C
@@ -589,6 +594,11 @@ class AttackManager:
                     "- no more %s farms this run",
                     self.village_id, refusals, kind, kind,
                 )
+
+    def _report_is_latest(self, vid, report_id):
+        """Whether report_id is the newest report we hold on vid, of any kind."""
+        latest_id, _, _ = self.repman.latest_for(vid) if self.repman else (None, None, None)
+        return latest_id is None or str(latest_id) == str(report_id)
 
     @staticmethod
     def _invalid_report(result):
