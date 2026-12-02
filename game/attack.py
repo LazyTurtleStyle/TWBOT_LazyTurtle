@@ -399,7 +399,14 @@ class AttackManager:
                 # Icon wasn't on the page (fetch failed, or target not listed) -> fall
                 # back to our own loot-based estimate
                 return
-            self._send(vid, kind="report", report_id=report_id)
+            if self._send(vid, kind="report", report_id=report_id) != "invalid":
+                return
+            # The game farms C from a newer report than ours: B now, or for a
+            # wall barb a scout, whose report is then the latest for the next C
+            if self.minimal_farm_too_risky(vid, extra):
+                self._scout_for_wall_farm(vid, extra)
+                return
+            self._send(vid, kind="minimal")
         else:
             # Safe, but the report is too old to trust the exact loot numbers -> minimal LC.
             # A stale report only gets here with stale_report_minimal on: the spy in the
@@ -559,10 +566,16 @@ class AttackManager:
                 "Farm Assistant [%s] %s -> %s" % (kind, self.village_id, vid),
             )
             self.attacked(vid, kind)
+            return True
         else:
             self.logger.debug(
                 "Skipping target %s this cycle, Farm Assistant send was refused: %s", vid, result
             )
+            if kind == "report" and self._invalid_report(result):
+                # Not a troop shortage: the game farms C only from its own latest
+                # report on the village, and ours was older. Leave the refusal
+                # count alone so other C farms still go.
+                return "invalid"
             # The refusal is almost always "not enough units": the template's troops
             # are out farming already. Retrying it on every remaining target burns a
             # request (and its delay) each time for a send that cannot succeed, so
@@ -576,6 +589,14 @@ class AttackManager:
                     "- no more %s farms this run",
                     self.village_id, refusals, kind, kind,
                 )
+
+    @staticmethod
+    def _invalid_report(result):
+        """Whether a refused C send was refused for its report, not for troops
+        ("ongeldige bericht" / "invalid report")."""
+        errors = result.get("error") if isinstance(result, dict) else None
+        text = " ".join(errors if isinstance(errors, list) else [str(errors or "")]).lower()
+        return "bericht" in text or "report" in text
 
     def get_targets(self):
         """

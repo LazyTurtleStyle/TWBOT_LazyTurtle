@@ -21,7 +21,7 @@ class Reports:
         return 1
 
 
-def route(age, wall, max_wall=2, resources=None):
+def route(age, wall, max_wall=2, resources=None, refuse=None):
     am = AttackManager.__new__(AttackManager)
     am.logger = logging.getLogger("Attacks")
     am.repman = Reports(age, wall, {"wood": "900"} if resources is None else resources)
@@ -33,9 +33,13 @@ def route(age, wall, max_wall=2, resources=None):
     am.wall_farm_max_wall = max_wall
     am.due_for_attack = lambda vid: True
     sent = []
-    am._send = lambda vid, kind, report_id=None: sent.append(kind)
+
+    def send(vid, kind, report_id=None):
+        sent.append(kind)
+        return "invalid" if kind == refuse else True
+    am._send = send
     am.send_farm(({"id": "5"}, 0))
-    return sent[0] if sent else None
+    return sent if refuse else (sent[0] if sent else None)
 
 
 def test_a_wall_barb_is_scouted_once_the_report_is_old():
@@ -55,6 +59,16 @@ def test_an_emptied_barb_gets_b_instead_of_an_invalid_c():
     assert route(1 * HOUR, wall=0) == "report"
     assert route(1 * HOUR, wall=0, resources={}) == "minimal"
     assert route(1 * HOUR, wall=0, resources={"wood": "0", "stone": "0", "iron": "0"}) == "minimal"
+
+
+def test_an_invalid_c_falls_back_to_b_or_a_wall_scout():
+    assert route(1 * HOUR, wall=0, refuse="report") == ["report", "minimal"]
+    assert route(1 * HOUR, wall=1, refuse="report") == ["report", "scout"]
+
+
+def test_invalid_report_refusals_are_told_apart():
+    assert AttackManager._invalid_report({"error": ["ongeldige bericht"]})
+    assert not AttackManager._invalid_report({"error": ["Niet genoeg eenheden beschikbaar"]})
 
 
 def test_no_wall_still_gets_the_b_farm():
