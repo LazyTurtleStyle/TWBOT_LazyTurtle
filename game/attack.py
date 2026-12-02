@@ -389,6 +389,12 @@ class AttackManager:
                 wall = (extra.get("buildings") or {}).get("wall")
                 if wall is not None and self._troops_too_risky(vid, forecast, wall, "report"):
                     return
+                if c_icon.get("report_id") and str(c_icon["report_id"]) != str(report_id):
+                    # Our latest opened report is not the one the game farms
+                    # from, and the game refuses any other ("invalid report")
+                    self.logger.debug("%s: C uses the game's report %s, not %s",
+                                      vid, c_icon["report_id"], report_id)
+                    report_id = c_icon["report_id"]
             elif self.report_farm_too_risky(vid, extra):
                 # Icon wasn't on the page (fetch failed, or target not listed) -> fall
                 # back to our own loot-based estimate

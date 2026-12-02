@@ -78,6 +78,8 @@ _RE_OPTION_VALUE = re.compile(r'<option value="(\d+)"')
 _RE_FARM_ICON = re.compile(
     r'<a([^>]*class="farm_village_(\d+) farm_icon farm_icon_([a-d])[^"]*"[^>]*)>')
 _RE_FORECAST = re.compile(r'data-units-forecast="([^"]*)"')
+# The report an enabled C icon farms from: the game picks its own latest report
+_RE_FARM_ICON_REPORT = re.compile(r'sendUnitsFromReport\(\s*this\s*,\s*\d+\s*,\s*(\d+)')
 # The same page's template editor and the troop count its buttons are greyed
 # out against: what each template sends, and what is home to send.
 _RE_FARM_TEMPLATE_ID = re.compile(r'name="template\[(\d+)\]\[id\]"')
@@ -745,9 +747,11 @@ class Extractor:
             if forecast_match:
                 raw = forecast_match.group(1).replace("&quot;", '"')
                 forecast = json.loads(raw, strict=False)
+            report = _RE_FARM_ICON_REPORT.search(attrs)
             result.setdefault(vid, {})[kind] = {
                 "disabled": disabled,
                 "forecast": forecast,
+                "report_id": report.group(1) if report else None,
             }
         return result
 
