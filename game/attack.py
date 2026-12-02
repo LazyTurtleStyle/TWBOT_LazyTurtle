@@ -370,7 +370,10 @@ class AttackManager:
             self._send(vid, kind="scout")
             return
 
-        if not stale and age <= self.report_freshness_hours * 3600:
+        left = sum(int(v or 0) for v in (extra.get("resources") or {}).values())
+        if not stale and age <= self.report_freshness_hours * 3600 and left > 0:
+            # A report that saw nothing left has no loot for C to size to: the
+            # game refuses it ("invalid report"), so such targets get B below.
             # Safe and fresh enough to trust exact loot -> let Farm Assistant size the
             # attack to the loot (C), but only if those troops wouldn't die on the wall
             c_icon = icons.get("c")

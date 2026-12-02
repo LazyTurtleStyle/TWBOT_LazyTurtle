@@ -19,7 +19,7 @@ class Reports:
     def latest_for(self, vid, report_type=None):
         if self.age is None:
             return None, None, None
-        return "r1", {"buildings": {"wall": self.wall}, "resources": {}}, self.age
+        return "r1", {"buildings": {"wall": self.wall}, "resources": {"wood": "500"}}, self.age
 
     def safe_to_engage(self, vid):
         return self.safe

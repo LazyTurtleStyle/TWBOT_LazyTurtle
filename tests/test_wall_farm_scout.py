@@ -11,20 +11,20 @@ HOUR = 3600
 
 
 class Reports:
-    def __init__(self, age, wall):
-        self.age, self.wall = age, wall
+    def __init__(self, age, wall, resources):
+        self.age, self.wall, self.resources = age, wall, resources
 
     def latest_for(self, vid, report_type=None):
-        return "r1", {"buildings": {"wall": self.wall}, "resources": {"wood": "900"}}, self.age
+        return "r1", {"buildings": {"wall": self.wall}, "resources": self.resources}, self.age
 
     def safe_to_engage(self, vid):
         return 1
 
 
-def route(age, wall, max_wall=2):
+def route(age, wall, max_wall=2, resources=None):
     am = AttackManager.__new__(AttackManager)
     am.logger = logging.getLogger("Attacks")
-    am.repman = Reports(age, wall)
+    am.repman = Reports(age, wall, {"wood": "900"} if resources is None else resources)
     am.farm_icons = {}
     am._template_units = {}
     am.template_id_scout, am.template_id_minimal = 10, 11
@@ -49,6 +49,12 @@ def test_a_wall_too_high_is_left_alone():
 
 def test_off_by_default():
     assert route(8 * HOUR, wall=1, max_wall=0) is None
+
+
+def test_an_emptied_barb_gets_b_instead_of_an_invalid_c():
+    assert route(1 * HOUR, wall=0) == "report"
+    assert route(1 * HOUR, wall=0, resources={}) == "minimal"
+    assert route(1 * HOUR, wall=0, resources={"wood": "0", "stone": "0", "iron": "0"}) == "minimal"
 
 
 def test_no_wall_still_gets_the_b_farm():
