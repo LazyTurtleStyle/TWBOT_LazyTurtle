@@ -6086,7 +6086,8 @@ class PremiumOverview:
             managed = DataReader.cache_grab("managed") or {}
             managed = {k: v for k, v in managed.items() if isinstance(v, dict)}
             margin = int(((config.get("balancer") or {}).get("ratio_margin_pct", 20)) or 20)
-            for sale in premiummodule.plan_sales(snap, conf, managed, sold_today, margin,
+            live = premiummodule.selling_rates(conf, history, now)
+            for sale in premiummodule.plan_sales(snap, live, managed, sold_today, margin,
                                                  read_village=state.get("read_village")):
                 preview.append(dict(sale, name=(managed.get(sale["village"]) or {}).get("name")
                                     or sale["village"],
@@ -6118,5 +6119,6 @@ class PremiumOverview:
             "sales": sales,
             "sold_today": sold_today,
             "bought_today": int((state.get("bought") or {}).get(today, 0)),
+            "sell_live": premiummodule.selling_rates(conf, history, now) if conf.get("sell_relative") else None,
             "now": int(now),
         }

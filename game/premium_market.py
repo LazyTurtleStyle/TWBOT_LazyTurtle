@@ -82,6 +82,12 @@ DEFAULTS = {
     "max_pp_per_day": 50,
     # Never sell a resource a village is short of next to its own other two.
     "skip_short": True,
+    # Sell against the market's own level instead of fixed numbers: start when
+    # the Koers is sell_start_pct below the median of the last 24 hours and
+    # keep going until it is less than sell_stop_pct below it.
+    "sell_relative": False,
+    "sell_start_pct": 20,
+    "sell_stop_pct": 10,
     # Buying: only at the extremes, when a point buys at least buy_min_rate of
     # a resource (0 = never) AND at least buy_vs_median times the Koers the
     # exchange usually had over the last day.
@@ -116,6 +122,10 @@ def settings(config):
         conf[key] = max(0, int(_num(conf[key], DEFAULTS[key])))
     conf["buy_fill_pct"] = min(100, max(0, int(_num(conf["buy_fill_pct"], 90))))
     conf["buy"] = bool(conf["buy"])
+    conf["sell_relative"] = bool(conf["sell_relative"])
+    conf["sell_start_pct"] = min(90, max(0, int(_num(conf["sell_start_pct"], 20))))
+    conf["sell_stop_pct"] = min(conf["sell_start_pct"],
+                                max(0, int(_num(conf["sell_stop_pct"], 10))))
     low = max(1, int(_num(conf["track_min_minutes"], 13)))
     high = max(low, int(_num(conf["track_max_minutes"], 19)))
     conf["track_min_minutes"], conf["track_max_minutes"] = low, high
@@ -380,6 +390,20 @@ def usual_koers(history, now, hours=24):
     return out
 
 
+def selling_rates(conf, history, now):
+    """The settings with sell_relative applied: start and stop for each
+    resource taken from the median Koers of the last day, so they follow the
+    market as it fills up. Fixed rates stay for a resource with no history."""
+    if not conf.get("sell_relative"):
+        return conf
+    usual = usual_koers(history, now)
+    start, stop = dict(conf["max_rate"]), dict(conf["stop_rate"])
+    for r, median in usual.items():
+        start[r] = int(median * (100 - conf["sell_start_pct"]) / 100)
+        stop[r] = max(start[r], int(median * (100 - conf["sell_stop_pct"]) / 100))
+    return dict(conf, max_rate=start, stop_rate=stop, usual=usual)
+
+
 def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None):
     """At most one purchase against this reading: {res, amount, points, koers},
     or None. Only a resource whose Koers is at or above its buy_min_rate and
@@ -576,6 +600,7 @@ def sell(wrapper, snap, conf, config, state, now):
         if day != today:
             daily.pop(day, None)
     margin = int(((config or {}).get("balancer") or {}).get("ratio_margin_pct", 20) or 20)
+    conf = selling_rates(conf, load_history(), now)
     plan = plan_sales(snap, conf, _managed_villages(), daily.get(today, 0), margin,
                       read_village=state.get("read_village"))
     sales = state.setdefault("sales", [])

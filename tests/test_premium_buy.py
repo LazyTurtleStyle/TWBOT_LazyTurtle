@@ -60,6 +60,16 @@ def test_off_by_default():
     assert pm.plan_buy(snap(285000), pm.settings({}), history(150), VILLAGE, 500) is None
 
 
+def test_relative_selling_follows_the_median():
+    conf = pm.settings({"premium": {"sell": True, "sell_relative": True,
+                                    "max_rate": {"wood": 180, "stone": 180, "iron": 180}}})
+    live = pm.selling_rates(conf, history(200), NOW)
+    assert live["max_rate"]["wood"] == 160 and live["stop_rate"]["wood"] == 180
+    assert pm.selling_rates(conf, [], NOW)["max_rate"]["wood"] == 180
+    off = pm.settings({"premium": {"max_rate": {"wood": 180}}})
+    assert pm.selling_rates(off, history(200), NOW)["max_rate"]["wood"] == 180
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

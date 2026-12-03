@@ -289,6 +289,13 @@
 					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="stop_rate.wood" value="{{ pm.conf.stop_rate.wood if pm.conf.stop_rate.wood != pm.conf.max_rate.wood else 0 }}">
 					<span class="mk-res"><img src="/static/images/stone.png" alt="clay"></span><input type="number" min="0" data-pm="stop_rate.stone" value="{{ pm.conf.stop_rate.stone if pm.conf.stop_rate.stone != pm.conf.max_rate.stone else 0 }}">
 					<span class="mk-res"><img src="/static/images/iron.png" alt="iron"></span><input type="number" min="0" data-pm="stop_rate.iron" value="{{ pm.conf.stop_rate.iron if pm.conf.stop_rate.iron != pm.conf.max_rate.iron else 0 }}"></div>
+				<div class="row-line"><label><input type="checkbox" data-pm="sell_relative" {{ 'checked' if pm.conf.sell_relative }}>
+					Follow the market instead</label>: start when the Koers is
+					<input type="number" min="0" max="90" data-pm="sell_start_pct" value="{{ pm.conf.sell_start_pct }}">% below the last 24 hours' median, stop at
+					<input type="number" min="0" max="90" data-pm="sell_stop_pct" value="{{ pm.conf.sell_stop_pct }}">% below it
+					{% if pm.sell_live %}<div class="text-muted">now:
+						{% for r in ('wood','stone','iron') %}{% if pm.sell_live.usual.get(r) %}<span class="mk-res mr-2"><img src="/static/images/{{ r }}.png" alt="{{ r }}">{{ pm.sell_live.max_rate[r] }}&ndash;{{ pm.sell_live.stop_rate[r] }} (median {{ pm.sell_live.usual[r] }})</span>{% endif %}{% endfor %}
+						&mdash; the fixed numbers above are then only used without history</div>{% endif %}</div>
 				<div class="row-line">Villages keep at least <input type="number" min="0" max="100" data-pm="keep_pct" value="{{ pm.conf.keep_pct }}">% of their warehouse</div>
 				<div class="row-line">At most <input type="number" min="0" data-pm="max_pp_per_day" value="{{ pm.conf.max_pp_per_day }}"> points a day</div>
 				<div class="row-line"><label><input type="checkbox" data-pm="skip_short" {{ 'checked' if pm.conf.skip_short }}>
