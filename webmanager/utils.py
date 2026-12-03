@@ -6033,6 +6033,36 @@ class PremiumOverview:
                     "fill": (snap["stock"][r] * 100 // snap["capacity"][r])
                             if snap["capacity"][r] else 0,
                 })
+            consts, buy_tax = snap.get("constants") or {}, (snap.get("tax") or {}).get("buy", 0)
+            for c in current:
+                stock, cap = c["stock"], c["capacity"]
+                c["buy"] = {p: premiummodule.buy_amount(stock, cap, consts, buy_tax, p)
+                            for p in (10, 100)}
+                c["pts_10k"] = (round(premiummodule.buy_cost(stock, cap, consts, buy_tax, 10000), 1)
+                                if stock >= 10000 else None)
+
+        # Buy windows: the readings where a point bought the most - the top
+        # fifth of each resource's Koers over the history - newest first.
+        best_buy = {}
+        buy_windows = []
+        if history:
+            cut = {}
+            for r in cls.RES:
+                seen = sorted(h["koers"][r] for h in history if h["koers"].get(r))
+                if seen:
+                    cut[r] = seen[int(len(seen) * 0.8)] if len(seen) > 4 else seen[-1]
+                    top = max((h for h in history if h["koers"].get(r)),
+                              key=lambda h: h["koers"][r])
+                    best_buy[r] = {"koers": top["koers"][r], "ts": top["ts"],
+                                   "median": seen[len(seen) // 2]}
+            for row in reversed(history):
+                good = [r for r in cls.RES if r in cut and (row["koers"].get(r) or 0) >= cut[r]]
+                if good:
+                    buy_windows.append({"ts": row["ts"], "res": good,
+                                        "koers": {r: row["koers"][r] for r in good},
+                                        "stock": {r: row["stock"][r] for r in good}})
+                if len(buy_windows) >= 12:
+                    break
 
         # Sell windows: readings with room, newest first, per resource.
         windows = []
@@ -6081,6 +6111,8 @@ class PremiumOverview:
                          "room": {r: h["capacity"][r] - h["stock"][r] for r in cls.RES}}
                         for h in history],
             "windows": windows,
+            "buy_windows": buy_windows,
+            "best_buy": best_buy,
             "preview": preview,
             "preview_points": sum(p["points"] for p in preview),
             "sales": sales,

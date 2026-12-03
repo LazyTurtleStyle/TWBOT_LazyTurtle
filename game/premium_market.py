@@ -146,6 +146,31 @@ def koers(stock, capacity, constants, buy_tax):
     return amount
 
 
+def buy_cost(stock, capacity, constants, buy_tax, amount):
+    """Points that buying amount resources costs, tax included: the price
+    rises as the stock drops over the purchase."""
+    now = marginal_rate(stock, capacity, constants)
+    after = marginal_rate(stock - amount, capacity, constants)
+    return (1 + (buy_tax or 0)) * (now + after) * amount / 2
+
+
+def buy_amount(stock, capacity, constants, buy_tax, points):
+    """The most resources points premium points buy right now, out of the
+    exchange's stock."""
+    if points <= 0 or stock <= 0 or marginal_rate(stock, capacity, constants) <= 0:
+        return 0
+    lo, hi = 0, int(stock)
+    if buy_cost(stock, capacity, constants, buy_tax, hi) <= points:
+        return hi
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if buy_cost(stock, capacity, constants, buy_tax, mid) <= points:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
+
+
 def snapshot(data, now=None):
     """One reading of the exchange, reduced to what is worth keeping."""
     now = int(now or time.time())

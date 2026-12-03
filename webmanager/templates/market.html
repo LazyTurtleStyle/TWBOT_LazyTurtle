@@ -146,7 +146,8 @@
 	the capacity, and the price is best right after someone has bought it out &mdash; windows that close within
 	minutes. The watcher reads the exchange every few minutes (one page, whatever the number of villages, only in
 	active hours) so you can see when those windows open on this world and what a good price is.
-	<strong>Koers</strong> is the game's number: resources per premium point. Lower is better for selling.
+	<strong>Koers</strong> is the game's number: resources per premium point. Lower is better for selling,
+	higher is better for buying.
 </p>
 
 <div class="grid-2">
@@ -181,6 +182,34 @@
 			{% endif %}
 		</div>
 
+		{% if pm.current %}
+		<div class="card mb-3">
+			<div class="card-header py-2"><strong>Buying now</strong>
+				<small class="text-muted ml-2">what points buy at the last reading &middot; the price rises as a purchase empties the stock</small></div>
+			<div class="table-responsive">
+				<table class="table table-sm mb-0 mk-table">
+					<thead><tr><th></th><th class="text-right" title="the exchange's stock: the most you can buy">Available</th>
+						<th class="text-right" title="the game's Koers: resources one point buys">1 pt</th>
+						<th class="text-right">10 pts</th><th class="text-right">100 pts</th>
+						<th class="text-right" title="points that 10,000 of this resource cost, tax included">10k costs</th>
+						<th class="text-right" title="the best Koers the watcher has seen, and the usual one">Best seen</th></tr></thead>
+					<tbody>
+					{% for c in pm.current %}
+					{% set best = pm.best_buy.get(c.res) %}
+					<tr><td><span class="mk-res"><img src="/static/images/{{ c.res }}.png" alt="{{ c.res }}">{{ {'wood':'Wood','stone':'Clay','iron':'Iron'}[c.res] }}</span></td>
+						<td class="text-right mono">{{ c.stock|comma }}</td>
+						<td class="text-right mono">{{ c.koers }}</td>
+						<td class="text-right mono">{{ c.buy[10]|comma }}</td>
+						<td class="text-right mono">{{ c.buy[100]|comma }}</td>
+						<td class="text-right mono">{% if c.pts_10k is not none %}{{ c.pts_10k }} pts{% else %}&mdash;{% endif %}</td>
+						<td class="text-right mono">{% if best %}<span title="seen {{ best.ts|ts }}; usual {{ best.median }}">{{ best.koers }}</span>{% else %}&mdash;{% endif %}</td></tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		{% endif %}
+
 		<div class="card mb-3">
 			<div class="card-header py-2 d-flex align-items-center"><strong>Koers over time</strong>
 				<small class="text-muted ml-2">{{ pm.history|length }} reading(s) &middot; dots mark a reading with room to sell</small></div>
@@ -205,6 +234,24 @@
 					{% for w in pm.windows %}
 					<tr><td class="mono">{{ w.ts|ts }}</td>
 						<td>{% for r in w.res %}<span class="mk-res mr-2"><img src="/static/images/{{ r }}.png" alt="{{ r }}">{{ w.room[r]|kshort }} at {{ w.koers[r] }}</span>{% endfor %}</td></tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+		</div>
+		{% endif %}
+
+		{% if pm.buy_windows %}
+		<div class="card mb-3">
+			<div class="card-header py-2"><strong>Buy windows</strong>
+				<small class="text-muted ml-2">readings where a point bought the most (each resource's best fifth), newest first</small></div>
+			<div class="table-responsive">
+				<table class="table table-sm table-striped mb-0 mk-table">
+					<thead><tr><th>When</th><th>Koers (stock)</th></tr></thead>
+					<tbody>
+					{% for w in pm.buy_windows %}
+					<tr><td class="mono">{{ w.ts|ts }}</td>
+						<td>{% for r in w.res %}<span class="mk-res mr-2"><img src="/static/images/{{ r }}.png" alt="{{ r }}">{{ w.koers[r] }} ({{ w.stock[r]|kshort }})</span>{% endfor %}</td></tr>
 					{% endfor %}
 					</tbody>
 				</table>
