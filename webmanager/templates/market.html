@@ -278,7 +278,7 @@
 				<div class="text-muted mb-2">Right after each reading the bot starts selling a resource whose Koers is at or
 					below its start, and keeps going until the Koers would pass its stop: cheapest resource first, out of what villages have above the share they keep, at most
 					4 villages per reading. Every sale is quoted by the game first and only confirmed if the price still
-					holds. It never buys. Check the dry run before you switch it on.</div>
+					holds. Check the dry run before you switch it on.</div>
 				<div class="row-line">Start selling when the Koers is at or below <span class="text-muted">(0 = never)</span></div>
 				<div class="row-line" style="white-space:nowrap">
 					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="max_rate.wood" value="{{ pm.conf.max_rate.wood }}">
@@ -293,6 +293,24 @@
 				<div class="row-line">At most <input type="number" min="0" data-pm="max_pp_per_day" value="{{ pm.conf.max_pp_per_day }}"> points a day</div>
 				<div class="row-line"><label><input type="checkbox" data-pm="skip_short" {{ 'checked' if pm.conf.skip_short }}>
 					Never sell a resource a village is short of</label></div>
+				<hr class="my-2">
+				<div class="row-line"><label><input type="checkbox" data-pm="buy" {{ 'checked' if pm.conf.buy }}>
+					<strong>Buy</strong></label>
+					<span class="badge badge-warning">alpha</span>
+					<span class="text-muted">{{ pm.bought_today }} / {{ pm.conf.buy_max_pp_per_day }} points today</span></div>
+				<div class="text-muted mb-2">Only at the extremes: right after a reading the bot buys the resource a point
+					buys the most of, when that is at least its floor below and at least the factor times what a point
+					usually bought over the last day. One purchase per reading, into the village that read the exchange, never
+					past the warehouse share below. Quoted first, confirmed only if the price still holds. Buying uses no merchants.</div>
+				<div class="row-line">Buy only when a point buys at least <span class="text-muted">(0 = never)</span></div>
+				<div class="row-line" style="white-space:nowrap">
+					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="buy_min_rate.wood" value="{{ pm.conf.buy_min_rate.wood }}">
+					<span class="mk-res"><img src="/static/images/stone.png" alt="clay"></span><input type="number" min="0" data-pm="buy_min_rate.stone" value="{{ pm.conf.buy_min_rate.stone }}">
+					<span class="mk-res"><img src="/static/images/iron.png" alt="iron"></span><input type="number" min="0" data-pm="buy_min_rate.iron" value="{{ pm.conf.buy_min_rate.iron }}"></div>
+				<div class="row-line">&hellip; and at least <input type="number" min="0" step="0.1" data-pm="buy_vs_median" value="{{ pm.conf.buy_vs_median }}">&times; the usual Koers of the last 24 hours</div>
+				<div class="row-line">At most <input type="number" min="0" data-pm="buy_max_pp_per_read" value="{{ pm.conf.buy_max_pp_per_read }}"> points a reading,
+					<input type="number" min="0" data-pm="buy_max_pp_per_day" value="{{ pm.conf.buy_max_pp_per_day }}"> a day</div>
+				<div class="row-line">Fill the warehouse up to <input type="number" min="0" max="100" data-pm="buy_fill_pct" value="{{ pm.conf.buy_fill_pct }}">%</div>
 			</div>
 		</div>
 

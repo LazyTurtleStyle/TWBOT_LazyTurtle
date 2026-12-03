@@ -6117,5 +6117,6 @@ class PremiumOverview:
             "preview_points": sum(p["points"] for p in preview),
             "sales": sales,
             "sold_today": sold_today,
+            "bought_today": int((state.get("bought") or {}).get(today, 0)),
             "now": int(now),
         }

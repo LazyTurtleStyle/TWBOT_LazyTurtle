@@ -1,0 +1,73 @@
+"""Plain-assert checks for buying on the premium exchange: python3 tests/test_premium_buy.py"""
+import logging
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import game.premium_market as pm  # noqa: E402
+
+logging.disable(logging.CRITICAL)
+CONSTS = {"resource_base_price": 0.015, "resource_price_elasticity": 0.0148, "stock_size_modifier": 20000}
+CONF = pm.settings({"premium": {"buy": True, "buy_min_rate": {"wood": 350, "stone": 350, "iron": 350}}})
+NOW = 1_800_000_000
+
+
+def snap(stock):
+    cap = {"wood": 300000, "stone": 300000, "iron": 300000}
+    st = {"wood": stock, "stone": 150000, "iron": 150000}
+    return {"ts": NOW, "stock": st, "capacity": cap, "constants": CONSTS, "tax": {"buy": 0.03, "sell": 0},
+            "koers": {r: pm.koers(st[r], cap[r], CONSTS, 0.03) for r in pm.RESOURCES}}
+
+
+def history(koers):
+    return [{"ts": NOW - 3600 * i, "koers": {"wood": koers, "stone": koers, "iron": koers}} for i in range(10)]
+
+
+VILLAGE = {"wood": 5000, "stone": 5000, "iron": 5000, "storage_max": 40000}
+
+
+def test_the_buy_price_matches_the_koers_for_one_point():
+    s = snap(270000)
+    assert pm.buy_amount(270000, 300000, CONSTS, 0.03, 1) == s["koers"]["wood"]
+
+
+def test_an_extreme_reading_buys():
+    s = snap(285000)
+    assert s["koers"]["wood"] >= 350
+    plan = pm.plan_buy(s, CONF, history(150), VILLAGE, 500)
+    assert plan["res"] == "wood" and plan["points"] <= 25
+    assert plan["amount"] / plan["points"] >= 350 * 0.95
+
+
+def test_a_usual_reading_does_not_buy():
+    s = snap(285000)
+    assert pm.plan_buy(s, CONF, history(s["koers"]["wood"]), VILLAGE, 500) is None
+
+
+def test_below_the_floor_does_not_buy():
+    assert pm.plan_buy(snap(150000), CONF, history(50), VILLAGE, 500) is None
+
+
+def test_the_warehouse_and_the_points_cap_it():
+    s = snap(285000)
+    full = dict(VILLAGE, wood=34000)
+    assert pm.plan_buy(s, CONF, history(150), full, 500)["amount"] <= 2000
+    assert pm.plan_buy(s, CONF, history(150), VILLAGE, 0) is None
+    assert pm.plan_buy(s, CONF, history(150), VILLAGE, 500, bought_today=100) is None
+
+
+def test_off_by_default():
+    assert pm.plan_buy(snap(285000), pm.settings({}), history(150), VILLAGE, 500) is None
+
+
+if __name__ == "__main__":
+    failed = 0
+    for name, fn in sorted(globals().items()):
+        if name.startswith("test_") and callable(fn):
+            try:
+                fn()
+                print("ok  ", name)
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                print("FAIL", name, repr(e))
+    sys.exit(1 if failed else 0)

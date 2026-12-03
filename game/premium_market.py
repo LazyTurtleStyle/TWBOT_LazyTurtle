@@ -30,7 +30,8 @@ resource whose Koers is at or below its start (max_rate) is sold until the
 Koers would pass its stop (stop_rate), out of
 villages' resources above premium.keep_pct, cheapest resource first, capped at
 premium.max_pp_per_day. Every sale is quoted by the game first and only
-confirmed when the quote still holds. It never buys.
+confirmed when the quote still holds. With buy on it also buys, but only at
+the extremes: see plan_buy().
 
 Settings live in config.json under "premium". Tracking and selling ship off.
 """
@@ -81,6 +82,16 @@ DEFAULTS = {
     "max_pp_per_day": 50,
     # Never sell a resource a village is short of next to its own other two.
     "skip_short": True,
+    # Buying: only at the extremes, when a point buys at least buy_min_rate of
+    # a resource (0 = never) AND at least buy_vs_median times the Koers the
+    # exchange usually had over the last day.
+    "buy": False,
+    "buy_min_rate": {"wood": 0, "stone": 0, "iron": 0},
+    "buy_vs_median": 1.5,
+    "buy_max_pp_per_read": 25,
+    "buy_max_pp_per_day": 100,
+    # Fill the reading village's warehouse up to this percent, never more.
+    "buy_fill_pct": 90,
 }
 
 
@@ -97,6 +108,14 @@ def settings(config):
     # Never below the start: a stop under it would end every sale before it began.
     conf["stop_rate"] = {r: max(conf["max_rate"][r], int(_num(stops.get(r), 0)))
                          if conf["max_rate"][r] else 0 for r in RESOURCES}
+    buys = dict(DEFAULTS["buy_min_rate"])
+    buys.update({r: v for r, v in (raw.get("buy_min_rate") or {}).items() if r in RESOURCES})
+    conf["buy_min_rate"] = {r: max(0, int(_num(buys.get(r), 0))) for r in RESOURCES}
+    conf["buy_vs_median"] = max(0.0, float(_num(conf["buy_vs_median"], 1.5)))
+    for key in ("buy_max_pp_per_read", "buy_max_pp_per_day"):
+        conf[key] = max(0, int(_num(conf[key], DEFAULTS[key])))
+    conf["buy_fill_pct"] = min(100, max(0, int(_num(conf["buy_fill_pct"], 90))))
+    conf["buy"] = bool(conf["buy"])
     low = max(1, int(_num(conf["track_min_minutes"], 13)))
     high = max(low, int(_num(conf["track_max_minutes"], 19)))
     conf["track_min_minutes"], conf["track_max_minutes"] = low, high
@@ -350,6 +369,122 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     return sales
 
 
+def usual_koers(history, now, hours=24):
+    """The median Koers of each resource over the last `hours` of readings."""
+    rows = [h for h in history or [] if int(h.get("ts", 0)) >= now - hours * 3600]
+    out = {}
+    for r in RESOURCES:
+        seen = sorted(h["koers"][r] for h in rows if (h.get("koers") or {}).get(r))
+        if seen:
+            out[r] = seen[len(seen) // 2]
+    return out
+
+
+def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None):
+    """At most one purchase against this reading: {res, amount, points, koers},
+    or None. Only a resource whose Koers is at or above its buy_min_rate and
+    buy_vs_median times its usual Koers qualifies, the most extreme first; the
+    purchase is capped by the points per read and per day, the points the
+    account holds, the exchange's stock and the reading village's warehouse."""
+    if not conf.get("buy") or not village:
+        return None
+    now = now or snap.get("ts") or time.time()
+    usual = usual_koers(history, now)
+    budget = min(conf["buy_max_pp_per_read"],
+                 conf["buy_max_pp_per_day"] - int(bought_today or 0))
+    if points_left is not None:
+        budget = min(budget, int(points_left))
+    if budget < 1:
+        return None
+    consts = snap.get("constants") or {}
+    buy_tax = (snap.get("tax") or {}).get("buy", 0)
+    picks = []
+    for res in RESOURCES:
+        floor = conf["buy_min_rate"].get(res) or 0
+        k = snap["koers"].get(res) or 0
+        if not floor or k < floor:
+            continue
+        if usual.get(res) and k < conf["buy_vs_median"] * usual[res]:
+            continue
+        picks.append((k / float(usual.get(res) or k), res))
+    storage = int(village.get("storage_max") or 0)
+    for _, res in sorted(picks, reverse=True):
+        space = storage * conf["buy_fill_pct"] // 100 - int(village.get(res) or 0)
+        stock, cap = snap["stock"][res], snap["capacity"][res]
+        amount = min(buy_amount(stock, cap, consts, buy_tax, budget), space, stock)
+        points = int(math.ceil(buy_cost(stock, cap, consts, buy_tax, amount))) if amount > 0 else 0
+        if points < 1 or amount < snap["koers"][res]:
+            continue
+        return {"res": res, "amount": int(amount), "points": points,
+                "koers": snap["koers"][res], "usual": usual.get(res)}
+    return None
+
+
+def execute_buy(wrapper, village_id, buy, floor):
+    """Quote, check, confirm a purchase. Returns (points spent, error). The
+    quote must still give at least floor resources per point (less the quote
+    slack) and cost no more points than planned."""
+    res, amount = buy["res"], int(buy["amount"])
+    raw = wrapper.get_api_action(
+        village_id, action="exchange_begin", params={"screen": "market"},
+        data={"buy_%s" % res: amount})
+    row = _row_for(_body(raw), res)
+    if row is None:
+        return 0, "no quote from the exchange: %s" % str(raw)[:300]
+    for attempt in range(2):
+        if row.get("error"):
+            return 0, str(row.get("error"))
+        points = abs(float(row.get("cost") or 0))
+        got = abs(int(row.get("amount") or 0))
+        if points < 1 or not got:
+            return 0, "the quote buys nothing"
+        if points > buy["points"]:
+            return 0, "the quote costs %d points, more than the %d planned" % (points, buy["points"])
+        if floor and got / points < floor / QUOTE_SLACK:
+            return 0, "price moved: %d per point" % (got / points)
+        answer = _body(wrapper.get_api_action(
+            village_id, action="exchange_confirm", params={"screen": "market"},
+            data={"rate_%s" % res: row.get("rate_hash"), "buy_%s" % res: got, "mb": "1"}))
+        if isinstance(answer, dict) and answer.get("success") is True:
+            return int(points), None
+        requote = _row_for((answer or {}).get("transactions")
+                           if isinstance(answer, dict) else None, res)
+        if requote is None or attempt:
+            return 0, "not confirmed: %s" % str(answer)[:400]
+        row = requote
+    return 0, "market kept moving"
+
+
+def buy(wrapper, snap, conf, state, village_id, game_state, now):
+    """Buy into this reading if the settings allow; records the purchase."""
+    daily = state.setdefault("bought", {})
+    today = _today(now)
+    for day in list(daily):
+        if day != today:
+            daily.pop(day, None)
+    gs = game_state or {}
+    village = dict(gs.get("village") or {})
+    pp = (gs.get("player") or {}).get("pp")
+    plan = plan_buy(snap, conf, load_history(), village,
+                    int(pp) if pp is not None else None, daily.get(today, 0), now)
+    if not plan:
+        return None
+    points, error = execute_buy(wrapper, village_id, plan, conf["buy_min_rate"].get(plan["res"]))
+    entry = dict(plan, kind="buy", village=str(village_id), ts=int(time.time()),
+                 ok=bool(points), planned=plan["points"], points=points or 0, error=error)
+    state.setdefault("buys", []).append(entry)
+    del state["buys"][:-SALES_KEPT]
+    if points:
+        daily[today] = daily.get(today, 0) + points
+        logger.info("Bought %d %s for %d premium points (%d per point, usually %s)",
+                    plan["amount"], plan["res"], points, plan["koers"], plan["usual"])
+        Notification.send("TWB premium: bought %d %s for %d points (%d per point, usually %s)" % (
+            plan["amount"], plan["res"], points, plan["amount"] // max(1, points), plan["usual"]))
+    else:
+        logger.warning("Premium purchase of %d %s not done: %s", plan["amount"], plan["res"], error)
+    return entry
+
+
 def _body(result):
     """The payload of an ajax answer, whichever way it is wrapped."""
     if isinstance(result, dict) and "response" in result:
@@ -508,7 +643,7 @@ def watch(wrapper, village_id, config, now=None):
     fall into a fixed rhythm.
     """
     conf = settings(config)
-    if not (conf["track_market"] or conf["sell"]) or not village_id:
+    if not (conf["track_market"] or conf["sell"] or conf["buy"]) or not village_id:
         return None
     state = load_state()
     now = now or time.time()
@@ -536,6 +671,12 @@ def watch(wrapper, village_id, config, now=None):
     if conf["sell"] and any(snap["room"].values()):
         try:
             sell(wrapper, snap, conf, config, state, now)
+        finally:
+            save_state(state)
+    if conf["buy"]:
+        try:
+            buy(wrapper, snap, conf, state, village_id,
+                Extractor.game_state(getattr(page, "text", "") or ""), now)
         finally:
             save_state(state)
     logger.info("Premium exchange: %s", ", ".join(
