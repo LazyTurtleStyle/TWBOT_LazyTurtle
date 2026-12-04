@@ -86,6 +86,12 @@ DEFAULTS = {
     # the Koers is sell_start_pct below the median of the last 24 hours and
     # keep going until it is less than sell_stop_pct below it.
     "sell_relative": False,
+    # Sell only what a village has above the average of its three resources,
+    # so the cheapest one is not sold down while the others pile up.
+    "sell_surplus_only": False,
+    # A resource at or above this percent of the warehouse is sold down by ten
+    # points whatever the Koers - it would otherwise overflow (0 = off).
+    "sell_overflow_pct": 0,
     "sell_start_pct": 20,
     "sell_stop_pct": 10,
     # Buying: only at the extremes, when a point buys at least buy_min_rate of
@@ -123,6 +129,9 @@ def settings(config):
     conf["buy_fill_pct"] = min(100, max(0, int(_num(conf["buy_fill_pct"], 90))))
     conf["buy"] = bool(conf["buy"])
     conf["sell_relative"] = bool(conf["sell_relative"])
+    conf["sell_surplus_only"] = bool(conf["sell_surplus_only"])
+    overflow = int(_num(conf["sell_overflow_pct"], 0))
+    conf["sell_overflow_pct"] = min(100, max(20, overflow)) if overflow > 0 else 0
     conf["sell_start_pct"] = min(90, max(0, int(_num(conf["sell_start_pct"], 20))))
     conf["sell_stop_pct"] = min(conf["sell_start_pct"],
                                 max(0, int(_num(conf["sell_stop_pct"], 10))))
@@ -298,6 +307,13 @@ def short_resources(stock, margin_pct):
     return {r for r in RESOURCES if stock.get(r, 0) < mean * (1 - margin_pct / 100.0)}
 
 
+def _overflowing(village, res, pct):
+    """Whether a village holds at least pct percent of its warehouse of res."""
+    storage = int(village.get("storage_max") or 0)
+    have = int((village.get("resources") or {}).get(res, 0) or 0)
+    return storage > 0 and have * 100 >= storage * pct
+
+
 def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
     """What to sell against this reading: [{village, res, amount, points}].
 
@@ -317,15 +333,20 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     # one resource, and a village selling iron has that many fewer for wood.
     merchants_left = {}
     order = sorted(RESOURCES, key=lambda r: snap["koers"].get(r) or 10 ** 9)
+    overflow = conf.get("sell_overflow_pct") or 0
     for res in order:
         start = conf["max_rate"].get(res) or 0
         limit = conf["stop_rate"].get(res) or start
-        if not start or remaining <= 0 or len(sales) >= MAX_SALES_PER_READ:
+        if remaining <= 0 or len(sales) >= MAX_SALES_PER_READ:
             continue
         # Only a Koers at or below the start opens a sale; once open it runs
-        # on until the price would pass the stop.
-        if (snap["koers"].get(res) or 10 ** 9) > start:
-            continue
+        # on until the price would pass the stop. A resource about to overflow
+        # a warehouse sells at any price, but only what overflows.
+        cheap = bool(start) and (snap["koers"].get(res) or 10 ** 9) <= start
+        if not cheap:
+            if not overflow or not any(_overflowing(v, res, overflow) for v in (villages or {}).values()):
+                continue
+            limit = 10 ** 6
         cap = snap["capacity"][res]
         sim = dict(snap, stock=dict(stock, **{res: stock[res]}),
                    room=dict(snap["room"], **{res: max(0, cap - stock[res])}))
@@ -343,6 +364,12 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
                 # count is live, and fresher than any snapshot.
                 free = snap["merchants"]
             spare = have[res] - storage * conf["keep_pct"] // 100
+            if conf.get("sell_surplus_only"):
+                spare = min(spare, have[res] - sum(have.values()) // 3)
+            if overflow and _overflowing(v, res, overflow):
+                spare = max(spare if cheap else 0, have[res] - storage * (overflow - 10) // 100)
+            elif not cheap:
+                continue
             if free is not None:
                 free = merchants_left.setdefault(str(vid), int(free))
             if free is None:
@@ -370,7 +397,7 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
             if points <= 0 or amount is None:
                 continue
             sales.append({"village": vid, "res": res, "amount": amount, "points": points,
-                          "budget": budget})
+                          "budget": budget, "limit": limit})
             if vid in merchants_left:
                 merchants_left[vid] -= -(-amount // 1000)
             stock[res] += amount
@@ -605,7 +632,7 @@ def sell(wrapper, snap, conf, config, state, now):
                       read_village=state.get("read_village"))
     sales = state.setdefault("sales", [])
     for sale in plan:
-        points, error = execute_sale(wrapper, sale, conf["stop_rate"].get(sale["res"]))
+        points, error = execute_sale(wrapper, sale, sale.get("limit") or conf["stop_rate"].get(sale["res"]))
         entry = dict(sale, ts=int(time.time()), ok=bool(points), points=points or 0,
                      planned=sale["points"], error=error)
         sales.append(entry)

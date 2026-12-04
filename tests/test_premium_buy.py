@@ -70,6 +70,48 @@ def test_relative_selling_follows_the_median():
     assert pm.selling_rates(off, history(200), NOW)["max_rate"]["wood"] == 180
 
 
+def sell_snap(koers_stock):
+    cap = {r: 300000 for r in pm.RESOURCES}
+    st = {r: koers_stock for r in pm.RESOURCES}
+    snap = {"ts": NOW, "stock": st, "capacity": cap, "constants": CONSTS, "tax": {"buy": 0.03, "sell": 0},
+            "room": {r: cap[r] - st[r] for r in pm.RESOURCES},
+            "koers": {r: pm.koers(st[r], cap[r], CONSTS, 0.03) for r in pm.RESOURCES}}
+    return snap
+
+
+def sell_conf(**extra):
+    raw = {"sell": True, "max_rate": {r: 400 for r in pm.RESOURCES}, "keep_pct": 20,
+           "max_pp_per_day": 1000, "skip_short": False}
+    raw.update(extra)
+    return pm.settings({"premium": raw})
+
+
+TOWN = {"1": {"resources": {"wood": 32000, "stone": 28000, "iron": 26000}, "storage_max": 33500,
+              "merchants": {"free": 60}}}
+
+
+def test_without_surplus_only_the_cheap_resource_sells_down_to_the_keep():
+    sales = pm.plan_sales(sell_snap(200000), sell_conf(), TOWN)
+    wood = sum(x["amount"] for x in sales if x["res"] == "wood")
+    assert wood > 20000
+
+
+def test_surplus_only_sells_just_what_is_above_the_average():
+    sales = pm.plan_sales(sell_snap(200000), sell_conf(sell_surplus_only=True), TOWN)
+    assert sum(x["amount"] for x in sales if x["res"] == "wood") <= 32000 - 28666
+    assert not [x for x in sales if x["res"] == "iron"]
+
+
+def test_an_overflowing_resource_sells_whatever_the_koers():
+    town = {"1": dict(TOWN["1"], resources={"wood": 3000, "stone": 33000, "iron": 20000})}
+    expensive = dict(sell_conf(sell_overflow_pct=90), max_rate={r: 50 for r in pm.RESOURCES},
+                     stop_rate={r: 50 for r in pm.RESOURCES})
+    sales = pm.plan_sales(sell_snap(200000), expensive, town)
+    assert [x["res"] for x in sales] == ["stone"]
+    assert 33000 - sales[0]["amount"] >= 33500 * 80 // 100 - 1000
+    assert pm.plan_sales(sell_snap(200000), dict(expensive, sell_overflow_pct=0), town) == []
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):
