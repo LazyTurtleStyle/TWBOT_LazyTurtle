@@ -62,6 +62,9 @@ HISTORY_MAX_ROWS = 2500
 # into a burst of requests.
 MAX_SALES_PER_READ = 4
 SALES_KEPT = 200
+# Seconds between two transactions of one reading: the exchange answers a
+# transaction that comes too soon after the last with "still processing"
+SALE_GAP_SECONDS = 4
 # A sold point may cost this much more than the Koers limit before the quote
 # is refused: the Koers is a buy price (3% tax), and each sale moves the price.
 QUOTE_SLACK = 1.06
@@ -721,8 +724,15 @@ def sell(wrapper, snap, conf, config, state, now):
     plan = plan_sales(snap, conf, _managed_villages(), daily.get(today, 0), margin,
                       read_village=state.get("read_village"))
     sales = state.setdefault("sales", [])
-    for sale in plan:
+    for index, sale in enumerate(plan):
+        if index:
+            # The exchange refuses a new transaction while it is still
+            # processing the last one ("verwerkt nog steeds je vorige transactie")
+            time.sleep(SALE_GAP_SECONDS)
         points, error = execute_sale(wrapper, sale, sale.get("limit") or conf["stop_rate"].get(sale["res"]))
+        if error and "vorige transactie" in error:
+            time.sleep(SALE_GAP_SECONDS * 2)
+            points, error = execute_sale(wrapper, sale, sale.get("limit") or conf["stop_rate"].get(sale["res"]))
         entry = dict(sale, ts=int(time.time()), ok=bool(points), points=points or 0,
                      planned=sale["points"], error=error)
         sales.append(entry)
