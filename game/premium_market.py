@@ -91,7 +91,7 @@ DEFAULTS = {
     "sell_surplus_only": False,
     # Spread a reading's sale over the resources a merchant (1000) at a time:
     # each goes to the resource that is cheapest at that moment, never taking
-    # one below the smallest of the other two, so the mix stays even.
+    # one more than a few loads below the smallest of the other two.
     "sell_balanced": False,
     # A resource at or above this percent of the warehouse is sold down by ten
     # points whatever the Koers - it would otherwise overflow (0 = off).
@@ -352,7 +352,11 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
                     continue
                 if have[r] - 1000 < storage * conf["keep_pct"] // 100:
                     continue
-                if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r):
+                # Not further below the smallest of the other two than a few
+                # loads: with an even mix that still lets the cheapest go first
+                # and then rotates, instead of selling nothing at all.
+                slack = max(3000, storage * 5 // 100)
+                if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r) - slack:
                     continue
                 k = koers(stock[r], cap, consts, buy_tax) or 10 ** 9
                 start = conf["max_rate"].get(r) or 0

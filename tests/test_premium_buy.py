@@ -122,9 +122,24 @@ def test_balanced_spreads_the_merchants_over_the_cheap_resources():
                   "merchants": {"free": 26}}}
     sales = pm.plan_sales(snap, conf, town, read_village="1")
     sold = {x["res"]: x["amount"] for x in sales}
-    assert set(sold) == {"stone", "wood"}
-    assert 47000 - sold["stone"] >= 32000 - 1000 and 43000 - sold["wood"] >= 32000 - 1000
+    assert len(sold) >= 2 and sold.get("stone", 0) >= sold.get("iron", 0)
+    left = {"wood": 43000 - sold.get("wood", 0), "stone": 47000 - sold.get("stone", 0),
+            "iron": 32000 - sold.get("iron", 0)}
+    assert max(left.values()) - min(left.values()) <= 3100 + 1000
     assert sum(sold.values()) <= 26000
+
+
+def test_balanced_still_sells_an_even_mix():
+    snap = sell_snap(250000)
+    snap["merchants"] = 26
+    conf = sell_conf(sell_balanced=True, keep_pct=10, max_rate={r: 1000 for r in pm.RESOURCES},
+                     stop_rate={r: 1000 for r in pm.RESOURCES})
+    town = {"1": {"resources": {"wood": 24264, "stone": 24706, "iron": 23837}, "storage_max": 62305,
+                  "merchants": {"free": 26}}}
+    sales = pm.plan_sales(snap, conf, town, read_village="1")
+    assert sum(x["amount"] for x in sales) > 10000
+    left = {r: town["1"]["resources"][r] - sum(x["amount"] for x in sales if x["res"] == r) for r in pm.RESOURCES}
+    assert max(left.values()) - min(left.values()) <= 3200 + 1000
 
 
 def test_balanced_keeps_the_keep_share():
