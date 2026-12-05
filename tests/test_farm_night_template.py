@@ -98,6 +98,12 @@ def test_day_without_a_saved_set_leaves_b_alone():
     assert am.wrapper.posts == []
 
 
+def test_troops_that_are_not_json_switch_it_off():
+    am = manager({"light": 1, "spy": 1})
+    am.night_farm = dict(NIGHT, minimal="3 light")
+    assert am.apply_night_template(at(23)) is False and am.wrapper.posts == []
+
+
 def test_off_does_nothing():
     am = manager({"light": 1, "spy": 1})
     am.night_farm = None

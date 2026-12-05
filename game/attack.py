@@ -253,7 +253,13 @@ class AttackManager:
         current = self._template_units.get(tid)
         if current is None or not self._farm_page:
             return False
-        night = {u: int(n) for u, n in (cfg.get("minimal") or {}).items() if int(n) > 0}
+        minimal = cfg.get("minimal")
+        if not isinstance(minimal, dict):
+            # Typed into the dashboard as something other than a JSON object
+            self.logger.warning("farms.night_farm.minimal is not troop JSON: %r", minimal)
+            self._night_active = False
+            return False
+        night = {u: int(n) for u, n in minimal.items() if int(n) > 0}
         if not night:
             return False
         self._night_active = self.in_night_window(now)

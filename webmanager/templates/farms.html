@@ -110,6 +110,30 @@
                'A report older than this (or missing) is no longer trusted. The village is re-scouted (A).') }}
       </div>
     </div>
+    {% set nf = f.night_farm if f.night_farm is mapping else {} %}
+    <div class="card config-card">
+      <div class="card-header">Night farming (night_farm)</div>
+      <div class="card-body">
+        {{ row('Night farming (night_farm.enabled)',
+               toggle('farm', 'night_farm.enabled', nf.enabled),
+               'Overnight the bot sets the in-game <strong>B</strong> template to the troops below and leaves
+                each farm alone longer, so it runs fewer, bigger farms. The day troops are saved from the game
+                when the night starts and put back in the morning.') }}
+        {{ row('Night hours (night_farm.start / end)',
+               'From <input type="number" min="0" max="23" class="form-control form-control-sm d-inline-block" style="width:4.5rem" data-scope="farm" data-param="night_farm.start" value="'
+               ~ (nf.start if nf.start is not none else 22) ~ '"> to <input type="number" min="0" max="23" class="form-control form-control-sm d-inline-block" style="width:4.5rem" data-scope="farm" data-param="night_farm.end" value="'
+               ~ (nf.end if nf.end is not none else 7) ~ '">',
+               'Whole hours, server time; the window may run past midnight (22 to 7).') }}
+        {{ row('Night B troops (night_farm.minimal)',
+               text('farm', 'night_farm.minimal',
+                    (nf.minimal|tojson|forceescape) if nf.minimal is mapping else nf.minimal, '{"light": 3, "spy": 1}'),
+               'What B sends at night, as JSON e.g. <code>{"light": 3, "spy": 1}</code>. Keep a spy in it so
+                the reports keep their building intel.') }}
+        {{ row('Wait factor (night_farm.wait_factor)',
+               num('farm', 'night_farm.wait_factor', nf.wait_factor, '0.5', '3'),
+               'At night a farmed village waits this many times longer before the next B or C farm.') }}
+      </div>
+    </div>
   </div>
 
   <div class="col-lg-6">
