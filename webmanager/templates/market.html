@@ -300,6 +300,8 @@
 				<div class="row-line">At most <input type="number" min="0" data-pm="max_pp_per_day" value="{{ pm.conf.max_pp_per_day }}"> points a day</div>
 				<div class="row-line"><label><input type="checkbox" data-pm="skip_short" {{ 'checked' if pm.conf.skip_short }}>
 					Never sell a resource a village is short of</label></div>
+				<div class="row-line"><label><input type="checkbox" data-pm="sell_balanced" {{ 'checked' if pm.conf.sell_balanced }}>
+					Spread each sale over the resources (per merchant, cheapest first, never below the smallest of the other two)</label></div>
 				<div class="row-line"><label><input type="checkbox" data-pm="sell_surplus_only" {{ 'checked' if pm.conf.sell_surplus_only }}>
 					Sell only what is above the village's average of its three resources</label></div>
 				<div class="row-line">Sell a resource at any price once it fills

@@ -112,6 +112,31 @@ def test_an_overflowing_resource_sells_whatever_the_koers():
     assert pm.plan_sales(sell_snap(200000), dict(expensive, sell_overflow_pct=0), town) == []
 
 
+def test_balanced_spreads_the_merchants_over_the_cheap_resources():
+    snap = sell_snap(250000)
+    snap["stock"]["stone"] = 240000
+    snap["koers"] = {r: pm.koers(snap["stock"][r], 300000, CONSTS, 0.03) for r in pm.RESOURCES}
+    snap["merchants"] = 26
+    conf = sell_conf(sell_balanced=True, max_rate={r: 1000 for r in pm.RESOURCES}, stop_rate={r: 1000 for r in pm.RESOURCES})
+    town = {"1": {"resources": {"wood": 43000, "stone": 47000, "iron": 32000}, "storage_max": 62000,
+                  "merchants": {"free": 26}}}
+    sales = pm.plan_sales(snap, conf, town, read_village="1")
+    sold = {x["res"]: x["amount"] for x in sales}
+    assert set(sold) == {"stone", "wood"}
+    assert 47000 - sold["stone"] >= 32000 - 1000 and 43000 - sold["wood"] >= 32000 - 1000
+    assert sum(sold.values()) <= 26000
+
+
+def test_balanced_keeps_the_keep_share():
+    snap = sell_snap(250000)
+    snap["merchants"] = 26
+    conf = sell_conf(sell_balanced=True, keep_pct=50, max_rate={r: 1000 for r in pm.RESOURCES})
+    town = {"1": {"resources": {"wood": 33000, "stone": 33000, "iron": 33000}, "storage_max": 62000,
+                  "merchants": {"free": 26}}}
+    for x in pm.plan_sales(snap, conf, town, read_village="1"):
+        assert 33000 - x["amount"] >= 31000 - 1000
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in sorted(globals().items()):

@@ -89,6 +89,10 @@ DEFAULTS = {
     # Sell only what a village has above the average of its three resources,
     # so the cheapest one is not sold down while the others pile up.
     "sell_surplus_only": False,
+    # Spread a reading's sale over the resources a merchant (1000) at a time:
+    # each goes to the resource that is cheapest at that moment, never taking
+    # one below the smallest of the other two, so the mix stays even.
+    "sell_balanced": False,
     # A resource at or above this percent of the warehouse is sold down by ten
     # points whatever the Koers - it would otherwise overflow (0 = off).
     "sell_overflow_pct": 0,
@@ -130,6 +134,7 @@ def settings(config):
     conf["buy"] = bool(conf["buy"])
     conf["sell_relative"] = bool(conf["sell_relative"])
     conf["sell_surplus_only"] = bool(conf["sell_surplus_only"])
+    conf["sell_balanced"] = bool(conf["sell_balanced"])
     overflow = int(_num(conf["sell_overflow_pct"], 0))
     conf["sell_overflow_pct"] = min(100, max(20, overflow)) if overflow > 0 else 0
     conf["sell_start_pct"] = min(90, max(0, int(_num(conf["sell_start_pct"], 20))))
@@ -314,6 +319,79 @@ def _overflowing(village, res, pct):
     return storage > 0 and have * 100 >= storage * pct
 
 
+def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
+    """plan_sales with sell_balanced: a merchant load (1000) at a time, each to
+    the resource that is cheapest right then on the simulated market, among
+    those whose Koers is at or below the start (or already selling and still
+    under the stop), above the keep share, not short, and not below the
+    smallest of the village's other two. The loads are then summed per village
+    and resource and sized to whole points, like plan_sales."""
+    remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
+    consts = snap.get("constants") or {}
+    sell_tax = (snap.get("tax") or {}).get("sell", 0)
+    buy_tax = (snap.get("tax") or {}).get("buy", 0)
+    stock = dict(snap["stock"])
+    loads = {}
+    opened = set()
+    donors = sorted((villages or {}).items(),
+                    key=lambda kv: -sum(int(v or 0) for v in ((kv[1].get("resources") or {}).values())))
+    for vid, v in donors:
+        have = {r: int((v.get("resources") or {}).get(r, 0) or 0) for r in RESOURCES}
+        storage = int(v.get("storage_max") or 0)
+        free = (v.get("merchants") or {}).get("free")
+        if str(vid) == str(read_village) and snap.get("merchants") is not None:
+            free = snap["merchants"]
+        free = int(free) if free is not None else 1000
+        short = short_resources(have, margin_pct) if conf["skip_short"] else set()
+        points_so_far = 0.0
+        while free > 0 and points_so_far < remaining:
+            best = None
+            for r in RESOURCES:
+                cap = snap["capacity"][r]
+                if r in short or stock[r] + 1000 > cap:
+                    continue
+                if have[r] - 1000 < storage * conf["keep_pct"] // 100:
+                    continue
+                if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r):
+                    continue
+                k = koers(stock[r], cap, consts, buy_tax) or 10 ** 9
+                start = conf["max_rate"].get(r) or 0
+                stop = conf["stop_rate"].get(r) or start
+                if not start or k > (stop if r in opened else start):
+                    continue
+                if best is None or k < best[0]:
+                    best = (k, r)
+            if best is None:
+                break
+            r = best[1]
+            opened.add(r)
+            points_so_far += points_for(stock[r], snap["capacity"][r], consts, sell_tax, 1000)
+            stock[r] += 1000
+            have[r] -= 1000
+            free -= 1
+            loads[(str(vid), r)] = loads.get((str(vid), r), 0) + 1000
+        remaining -= int(points_so_far)
+    sales = []
+    stock = dict(snap["stock"])
+    for (vid, r), amount in sorted(loads.items(), key=lambda kv: -kv[1]):
+        cap = snap["capacity"][r]
+        points = int(points_for(stock[r], cap, consts, sell_tax, amount))
+        if points < 1:
+            continue
+        ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
+        while ask is None and points > 1:
+            points -= 1
+            ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
+        if ask is None:
+            continue
+        sales.append({"village": vid, "res": r, "amount": ask, "points": points, "budget": amount,
+                      "limit": conf["stop_rate"].get(r) or conf["max_rate"].get(r)})
+        stock[r] += ask
+        if len(sales) >= MAX_SALES_PER_READ:
+            break
+    return sales
+
+
 def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
     """What to sell against this reading: [{village, res, amount, points}].
 
@@ -324,6 +402,8 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     warehouse and what its free merchants carry. The simulated stock rises with
     every planned sale, so the next one is priced on the market it leaves.
     """
+    if conf.get("sell_balanced"):
+        return plan_balanced(snap, conf, villages, sold_today, margin_pct, read_village)
     remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
     consts = snap.get("constants") or {}
     sell_tax = (snap.get("tax") or {}).get("sell", 0)
