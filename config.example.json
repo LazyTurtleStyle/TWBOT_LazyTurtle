@@ -164,7 +164,19 @@
     "minimal_loss_tolerance": 0.5,
     "report_freshness_hours": 6,
     "report_max_age_hours": 24,
+    "stale_report_minimal": false,
+    "light_reports": false,
+    "light_report_intel_hours": 3,
     "max_kind_refusals": 3,
+    "lost_scout_retry_hours": 24,
+    "wall_farm_max_wall": 0,
+    "night_farm": {
+      "enabled": false,
+      "start": 22,
+      "end": 7,
+      "minimal": {"light": 5, "spy": 1},
+      "wait_factor": 3
+    },
     "gather_group_policies": {},
     "mass_scavenge": {
       "enabled": false,

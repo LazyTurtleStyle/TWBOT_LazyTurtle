@@ -8,6 +8,7 @@ import ast
 import json
 import logging
 import random
+import re
 import time
 from datetime import datetime
 from datetime import timedelta
@@ -42,6 +43,11 @@ def parse_template_troops(value):
             raise ValueError("%r: %r is not a unit with a whole number" % (unit, count))
         troops[unit] = count
     return troops
+
+
+# The Farm Assistant template editor: template ids, and unit[template] fields
+_RE_TEMPLATE_IDS = re.compile(r'name="template\[(\d+)\]\[id\]"')
+_RE_TEMPLATE_UNITS = re.compile(r'name="([a-z]+)\[(\d+)\]"[^>]*value="(\d+)"')
 
 
 class AttackManager:
@@ -89,6 +95,14 @@ class AttackManager:
     report_freshness_hours = 6
     # Report older than this (or no report at all) -> re-scout (A) instead of trusting it
     report_max_age_hours = 24
+    # Past report_max_age_hours, but the last report was safe -> B farm with its spy
+    # (scouts in the same trip) instead of a separate scout-only A run
+    stale_report_minimal = False
+    # Hours to leave a village alone after a scout run in which every spy died
+    lost_scout_retry_hours = 24
+    # Barbs whose wall stops the B farm get a scout instead, so a fresh report
+    # lets a loot-sized C farm go in (0 = off; the highest wall that qualifies)
+    wall_farm_max_wall = 0
     # How long to wait before retrying a target we just sent a scout to (report still in transit)
     scout_wait = 900
 
@@ -111,6 +125,10 @@ class AttackManager:
     farm_high_prio_wait = 1200
     farm_default_wait = 3600
     farm_low_prio_wait = 7200
+    # farms.night_farm: bigger B sends, less often, overnight (None = off)
+    night_farm = None
+    _night_active = False
+    _farm_page = ""
 
     def __init__(self, wrapper=None, village_id=None, troopmanager=None, map=None):
         """
@@ -146,6 +164,9 @@ class AttackManager:
             return False
         self.get_targets()
         self.farm_icons = self.fetch_farm_icons()
+        if self.apply_night_template():
+            # The icons and C forecasts follow the template, so read them again
+            self.farm_icons = self.fetch_farm_icons()
         self._kind_refusals = {}
         self._exhausted_kinds = set()
         # Limits the amount of villages that are farmed from the current village
@@ -173,6 +194,8 @@ class AttackManager:
             "report": self.farm_high_prio_wait,
             "minimal": self.farm_default_wait,
         }.get(cache_entry.get("kind"), self.scout_wait)
+        if self._night_active and cache_entry.get("kind") in ("report", "minimal"):
+            wait = int(wait * float((self.night_farm or {}).get("wait_factor", 1)))
 
         if self.repman:
             res_left, res = self.repman.has_resources_left(vid)
@@ -196,7 +219,86 @@ class AttackManager:
             return {}
         self._template_units = Extractor.farm_assistant_templates(res)
         self._units_home = Extractor.farm_assistant_units(res)
+        self._farm_page = getattr(res, "text", "") or ""
         return Extractor.farm_assistant_icons(res)
+
+    def in_night_window(self, now=None):
+        """Whether the clock is inside night_farm's start-end hours (may wrap
+        past midnight)."""
+        cfg = self.night_farm or {}
+        start, end = int(cfg.get("start", 22)), int(cfg.get("end", 7))
+        hour = time.localtime(now).tm_hour if now else time.localtime().tm_hour
+        if start <= end:
+            return start <= hour < end
+        return hour >= start or hour < end
+
+    def apply_night_template(self, now=None):
+        """Put the B template on night_farm's bigger troop set overnight, and
+        back on the day set in the morning. Returns True when it was changed.
+
+        Overnight the bot runs fewer, bigger farms: each target is left alone
+        wait_factor times longer and then emptied in one larger send, instead
+        of many small ones that each cost a request. The day template is taken
+        from the game the moment night starts and kept on disk, so whatever B
+        was set to by hand comes back unchanged.
+        """
+        cfg = self.night_farm or {}
+        if not cfg.get("enabled"):
+            self._night_active = False
+            return False
+        try:
+            tid = int(self.template_id_minimal)
+        except (TypeError, ValueError):
+            return False
+        current = self._template_units.get(tid)
+        if current is None or not self._farm_page:
+            return False
+        night = {u: int(n) for u, n in (cfg.get("minimal") or {}).items() if int(n) > 0}
+        if not night:
+            return False
+        self._night_active = self.in_night_window(now)
+        stored = FileManager.load_json_file("cache/farm_day_template.json") or {}
+        if self._night_active:
+            if current != night and not stored.get("units"):
+                FileManager.save_json_file({"units": current}, "cache/farm_day_template.json")
+            want = night
+        else:
+            want = stored.get("units")
+            if not want:
+                return False
+        self.template_minimal_troops = dict(want)
+        if current == want:
+            if not self._night_active and stored:
+                FileManager.save_json_file({}, "cache/farm_day_template.json")
+            return False
+        if not self._save_template(tid, want):
+            return False
+        self.logger.info("Farm template B set to the %s troops %s",
+                         "night" if self._night_active else "day", want)
+        if not self._night_active:
+            FileManager.save_json_file({}, "cache/farm_day_template.json")
+        return True
+
+    def _save_template(self, tid, units):
+        """Submit the Farm Assistant template editor with template tid set to
+        units and every other template exactly as the page showed it."""
+        data = {}
+        for other in _RE_TEMPLATE_IDS.findall(self._farm_page):
+            data[f"template[{other}][id]"] = other
+            data[f"template[{other}][new]"] = "0"
+        for unit, other, count in _RE_TEMPLATE_UNITS.findall(self._farm_page):
+            data[f"{unit}[{other}]"] = count
+            if int(other) == tid:
+                data[f"{unit}[{other}]"] = str(int(units.get(unit, 0)))
+        if f"template[{tid}][id]" not in data:
+            return False
+        url = (f"game.php?village={self.village_id}&screen=am_farm"
+               f"&action=edit_all&h={self.wrapper.last_h}")
+        res = self.wrapper.post_url(url, data=data)
+        if not res:
+            self.logger.warning("Could not save the Farm Assistant template")
+            return False
+        return True
 
     def _template_for(self, kind):
         """The troops an A ("scout") or B ("minimal") send takes, or None when
@@ -232,6 +334,14 @@ class AttackManager:
         if not self.due_for_attack(vid):
             return
 
+        if self.repman and self.lost_scout_retry_hours and hasattr(self.repman, "lost_scout_age"):
+            lost_age = self.repman.lost_scout_age(vid)
+            if lost_age is not None and lost_age < float(self.lost_scout_retry_hours) * 3600:
+                self.logger.debug(
+                    "%s: our last scout there died, leaving it alone for %.0fh more",
+                    vid, float(self.lost_scout_retry_hours) - lost_age / 3600)
+                return
+
         icons = self.farm_icons.get(vid, {})
 
         # C only ever uses a scout report - that's what the in-game "from report" action reads
@@ -239,8 +349,14 @@ class AttackManager:
         if self.repman:
             report_id, extra, age = self.repman.latest_for(vid, report_type="scout")
 
-        if report_id is None or age is None or age > self.report_max_age_hours * 3600:
-            # No report, or too old to trust at all -> re-scout
+        if report_id is None or age is None:
+            # Never scouted -> scout first
+            self._send(vid, kind="scout")
+            return
+
+        stale = age > self.report_max_age_hours * 3600
+        if stale and not self._stale_goes_minimal():
+            # Too old to trust at all -> re-scout
             self._send(vid, kind="scout")
             return
 
@@ -254,7 +370,10 @@ class AttackManager:
             self._send(vid, kind="scout")
             return
 
-        if age <= self.report_freshness_hours * 3600:
+        left = sum(int(v or 0) for v in (extra.get("resources") or {}).values())
+        if not stale and age <= self.report_freshness_hours * 3600 and left > 0:
+            # A report that saw nothing left has no loot for C to size to: the
+            # game refuses it ("invalid report"), so such targets get B below.
             # Safe and fresh enough to trust exact loot -> let Farm Assistant size the
             # attack to the loot (C), but only if those troops wouldn't die on the wall
             c_icon = icons.get("c")
@@ -270,20 +389,67 @@ class AttackManager:
                 wall = (extra.get("buildings") or {}).get("wall")
                 if wall is not None and self._troops_too_risky(vid, forecast, wall, "report"):
                     return
+                if c_icon.get("report_id") and str(c_icon["report_id"]) != str(report_id):
+                    # Our latest opened report is not the one the game farms
+                    # from, and the game refuses any other ("invalid report")
+                    self.logger.debug("%s: C uses the game's report %s, not %s",
+                                      vid, c_icon["report_id"], report_id)
+                    report_id = c_icon["report_id"]
             elif self.report_farm_too_risky(vid, extra):
                 # Icon wasn't on the page (fetch failed, or target not listed) -> fall
                 # back to our own loot-based estimate
                 return
-            self._send(vid, kind="report", report_id=report_id)
+            elif not self._report_is_latest(vid, report_id):
+                # Without an icon we cannot read the game's report id, and a newer
+                # report on the village makes ours one the game refuses
+                report_id = None
+            if report_id is not None and self._send(
+                    vid, kind="report", report_id=report_id) != "invalid":
+                return
+            # The game farms C from a newer report than ours: B now, or for a
+            # wall barb a scout, whose report is then the latest for the next C
+            if self.minimal_farm_too_risky(vid, extra):
+                self._scout_for_wall_farm(vid, extra)
+                return
+            self._send(vid, kind="minimal")
         else:
-            # Safe, but the report is too old to trust the exact loot numbers -> minimal LC
+            # Safe, but the report is too old to trust the exact loot numbers -> minimal LC.
+            # A stale report only gets here with stale_report_minimal on: the spy in the
+            # B template re-scouts in the same trip instead of a separate scout run.
             b_icon = icons.get("b")
             if b_icon is not None and b_icon["disabled"]:
                 self.logger.debug("%s: B farm icon is disabled in-game, skipping", vid)
                 return
             if self.minimal_farm_too_risky(vid, extra):
+                self._scout_for_wall_farm(vid, extra)
                 return
             self._send(vid, kind="minimal")
+
+    def _scout_for_wall_farm(self, vid, extra):
+        """A barb whose wall makes the small B farm too costly can still be worth
+        a C farm: sized to the loot it sends far more light cavalry, and the
+        loss per send drops with every one added. C needs a fresh report, which
+        a skipped barb never gets, so scout it - at most once per
+        report_freshness_hours, since only a report older than that gets here.
+        """
+        wall = (extra.get("buildings") or {}).get("wall")
+        if not self.wall_farm_max_wall or wall is None:
+            return
+        if int(wall) > int(self.wall_farm_max_wall):
+            return
+        self.logger.debug(
+            "%s: wall %s stops the B farm, scouting for a loot-sized C farm", vid, wall)
+        self._send(vid, kind="scout")
+
+    def _stale_goes_minimal(self):
+        """Whether a target whose last scout report is too old gets a B farm (light
+        cavalry with a spy, re-scouting in the same trip) instead of a scout-only A run.
+        Only with stale_report_minimal on and a spy in the B template - without the spy
+        the report would never refresh and the target stays blind for good."""
+        if not self.stale_report_minimal:
+            return False
+        needs = self._template_for("minimal") or self.template_minimal_troops or {}
+        return int(needs.get("spy", 0) or 0) > 0
 
     def warn_if_other_troops(self, vid, troops, source):
         """
@@ -405,10 +571,16 @@ class AttackManager:
                 "Farm Assistant [%s] %s -> %s" % (kind, self.village_id, vid),
             )
             self.attacked(vid, kind)
+            return True
         else:
             self.logger.debug(
                 "Skipping target %s this cycle, Farm Assistant send was refused: %s", vid, result
             )
+            if kind == "report" and self._invalid_report(result):
+                # Not a troop shortage: the game farms C only from its own latest
+                # report on the village, and ours was older. Leave the refusal
+                # count alone so other C farms still go.
+                return "invalid"
             # The refusal is almost always "not enough units": the template's troops
             # are out farming already. Retrying it on every remaining target burns a
             # request (and its delay) each time for a send that cannot succeed, so
@@ -422,6 +594,19 @@ class AttackManager:
                     "- no more %s farms this run",
                     self.village_id, refusals, kind, kind,
                 )
+
+    def _report_is_latest(self, vid, report_id):
+        """Whether report_id is the newest report we hold on vid, of any kind."""
+        latest_id, _, _ = self.repman.latest_for(vid) if self.repman else (None, None, None)
+        return latest_id is None or str(latest_id) == str(report_id)
+
+    @staticmethod
+    def _invalid_report(result):
+        """Whether a refused C send was refused for its report, not for troops
+        ("ongeldige bericht" / "invalid report")."""
+        errors = result.get("error") if isinstance(result, dict) else None
+        text = " ".join(errors if isinstance(errors, list) else [str(errors or "")]).lower()
+        return "bericht" in text or "report" in text
 
     def get_targets(self):
         """

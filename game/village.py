@@ -176,6 +176,10 @@ class Village:
             self.rep_man = ReportManager(
                 wrapper=self.wrapper, village_id=self.village_id
             )
+        ReportManager.light_reports = bool(self.get_config(
+            section="farms", parameter="light_reports", default=False))
+        ReportManager.light_intel_hours = self.get_config(
+            section="farms", parameter="light_report_intel_hours", default=3)
         self.rep_man.read(full_run=False)
 
         if not self.def_man:
@@ -486,6 +490,8 @@ class Village:
                 "%s as wanted units for current village", str(self.current_unit_entry["build"])
             )
             self.units.wanted = self.current_unit_entry["build"]
+        if self.current_unit_entry:
+            self.units.in_order = tuple(self.current_unit_entry.get("in_order", ()))
 
         if self.units.wanted_levels != {}:
             # Remove disabled units
@@ -700,8 +706,20 @@ class Village:
         self.attack.report_max_age_hours = self.get_config(
             section="farms", parameter="report_max_age_hours", default=24
         )
+        self.attack.stale_report_minimal = self.get_config(
+            section="farms", parameter="stale_report_minimal", default=False
+        )
         self.attack.max_kind_refusals = self.get_config(
             section="farms", parameter="max_kind_refusals", default=3
+        )
+        self.attack.lost_scout_retry_hours = self.get_config(
+            section="farms", parameter="lost_scout_retry_hours", default=24
+        )
+        self.attack.wall_farm_max_wall = self.get_config(
+            section="farms", parameter="wall_farm_max_wall", default=0
+        )
+        self.attack.night_farm = self.get_config(
+            section="farms", parameter="night_farm", default=None
         )
 
     def setup_attack_manager(self):

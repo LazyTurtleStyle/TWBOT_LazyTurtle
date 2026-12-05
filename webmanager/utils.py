@@ -2704,6 +2704,8 @@ class DataReader:
                     "per_minute": int(body.get("per_minute") or 3), "maxima": maxima,
                     "aim_before_ms": int(body.get("aim_before_ms") or 5),
                     "min_pop": int(body.get("min_pop") or 307),
+                    "pace_units": [u for u in (body.get("pace_units") or []) if u in ("spear", "sword", "ram", "catapult")],
+                    "every_pace": bool(body.get("every_pace")),
                     "lead_ms": int(float(body.get("lead_seconds") or 90) * 1000)}
         rows = nobleplan.anti_plan(chosen, sources, travel, now, settings, busy)
         world = DataReader.world_villages()
@@ -6033,6 +6035,36 @@ class PremiumOverview:
                     "fill": (snap["stock"][r] * 100 // snap["capacity"][r])
                             if snap["capacity"][r] else 0,
                 })
+            consts, buy_tax = snap.get("constants") or {}, (snap.get("tax") or {}).get("buy", 0)
+            for c in current:
+                stock, cap = c["stock"], c["capacity"]
+                c["buy"] = {p: premiummodule.buy_amount(stock, cap, consts, buy_tax, p)
+                            for p in (10, 100)}
+                c["pts_10k"] = (round(premiummodule.buy_cost(stock, cap, consts, buy_tax, 10000), 1)
+                                if stock >= 10000 else None)
+
+        # Buy windows: the readings where a point bought the most - the top
+        # fifth of each resource's Koers over the history - newest first.
+        best_buy = {}
+        buy_windows = []
+        if history:
+            cut = {}
+            for r in cls.RES:
+                seen = sorted(h["koers"][r] for h in history if h["koers"].get(r))
+                if seen:
+                    cut[r] = seen[int(len(seen) * 0.8)] if len(seen) > 4 else seen[-1]
+                    top = max((h for h in history if h["koers"].get(r)),
+                              key=lambda h: h["koers"][r])
+                    best_buy[r] = {"koers": top["koers"][r], "ts": top["ts"],
+                                   "median": seen[len(seen) // 2]}
+            for row in reversed(history):
+                good = [r for r in cls.RES if r in cut and (row["koers"].get(r) or 0) >= cut[r]]
+                if good:
+                    buy_windows.append({"ts": row["ts"], "res": good,
+                                        "koers": {r: row["koers"][r] for r in good},
+                                        "stock": {r: row["stock"][r] for r in good}})
+                if len(buy_windows) >= 12:
+                    break
 
         # Sell windows: readings with room, newest first, per resource.
         windows = []
@@ -6056,7 +6088,8 @@ class PremiumOverview:
             managed = DataReader.cache_grab("managed") or {}
             managed = {k: v for k, v in managed.items() if isinstance(v, dict)}
             margin = int(((config.get("balancer") or {}).get("ratio_margin_pct", 20)) or 20)
-            for sale in premiummodule.plan_sales(snap, conf, managed, sold_today, margin,
+            live = premiummodule.selling_rates(conf, history, now)
+            for sale in premiummodule.plan_sales(snap, live, managed, sold_today, margin,
                                                  read_village=state.get("read_village")):
                 preview.append(dict(sale, name=(managed.get(sale["village"]) or {}).get("name")
                                     or sale["village"],
@@ -6081,9 +6114,13 @@ class PremiumOverview:
                          "room": {r: h["capacity"][r] - h["stock"][r] for r in cls.RES}}
                         for h in history],
             "windows": windows,
+            "buy_windows": buy_windows,
+            "best_buy": best_buy,
             "preview": preview,
             "preview_points": sum(p["points"] for p in preview),
             "sales": sales,
             "sold_today": sold_today,
+            "bought_today": int((state.get("bought") or {}).get(today, 0)),
+            "sell_live": premiummodule.selling_rates(conf, history, now) if conf.get("sell_relative") else None,
             "now": int(now),
         }

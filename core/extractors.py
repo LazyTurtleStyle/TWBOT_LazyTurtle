@@ -2,8 +2,10 @@
 File used for data extraction
 """
 
+import html
 import json
 import re
+from datetime import datetime
 from html import unescape as _unescape
 
 
@@ -63,11 +65,21 @@ _RE_PLACE_ENTRY_ALL = re.compile(r'units_entry_all_(\w+)[^>]*>\s*\(([\d.,]+)\)')
 _RE_ATTACK_FORM = re.compile(r'(?s)<input.+?name="(.+?)".+?value="(.*?)"')
 _RE_ATTACK_DURATION = re.compile(r'<span class="relative_time" data-duration="(\d+)"')
 _RE_REPORT_TABLE = re.compile(r'(?s)class="report-link" data-id="(\d+)"')
+# One row of the report list, and what report_rows() reads off it.
+_RE_REPORT_ROW = re.compile(r'(?s)<tr class="[^"]*report-\d+[^"]*">.*?</tr>')
+_RE_REPORT_ROW_ID = re.compile(r'class="report-link" data-id="(\d+)"')
+_RE_REPORT_DOT = re.compile(r'graphic/dots/(\w+?)(?:@2x)?\.(?:png|webp)')
+_RE_REPORT_HAUL = re.compile(r'graphic/max_loot/\d(?:@2x)?\.(?:png|webp)"\s+title="([^"]*)"')
+_RE_REPORT_TITLE = re.compile(r'(?s)class="quickedit-label">(.*?)</span>')
+_RE_REPORT_DATE = re.compile(r'<td class="nowrap">\s*(\d{2}\.\d{2}\.\d{2} \d{2}:\d{2})\s*</td>')
+_RE_COORDS = re.compile(r'\((\d{1,3})\|(\d{1,3})\)')
 _RE_REPORT_GROUP_SELECT = re.compile(r'(?s)<select name="group_id".+?</select>')
 _RE_OPTION_VALUE = re.compile(r'<option value="(\d+)"')
 _RE_FARM_ICON = re.compile(
     r'<a([^>]*class="farm_village_(\d+) farm_icon farm_icon_([a-d])[^"]*"[^>]*)>')
 _RE_FORECAST = re.compile(r'data-units-forecast="([^"]*)"')
+# The report an enabled C icon farms from: the game picks its own latest report
+_RE_FARM_ICON_REPORT = re.compile(r'sendUnitsFromReport\(\s*this\s*,\s*\d+\s*,\s*(\d+)')
 # The same page's template editor and the troop count its buttons are greyed
 # out against: what each template sends, and what is home to send.
 _RE_FARM_TEMPLATE_ID = re.compile(r'name="template\[(\d+)\]\[id\]"')
@@ -658,6 +670,50 @@ class Extractor:
         return data
 
     @staticmethod
+    def report_rows(res):
+        """
+        What the report list shows per report, without opening it:
+        {report_id: {"dot", "spy", "loot", "coords", "when"}}.
+
+        "dot" is the result colour (green = no losses), "spy" whether a spy
+        went along, "loot" the haul from the max-loot icon's tooltip as
+        {"wood": "123", ...} (None when the row has no haul icon), "coords" the
+        x|y pairs in the title (attacker first) and "when" the list's date as a
+        unix timestamp (minute precision).
+        """
+        if type(res) != str:
+            res = getattr(res, "text", "") or ""
+        rows = {}
+        for row in _RE_REPORT_ROW.findall(res):
+            rid = _RE_REPORT_ROW_ID.search(row)
+            if not rid:
+                continue
+            dot = _RE_REPORT_DOT.search(row)
+            loot = None
+            haul = _RE_REPORT_HAUL.search(row)
+            if haul:
+                tip = html.unescape(haul.group(1)).replace('<span class="grey">.</span>', "")
+                loot = {k: v for k, v in re.findall(
+                    r'icon header (wood|stone|iron)"[^>]*>\s*</span>\s*(\d+)', tip)}
+            title = _RE_REPORT_TITLE.search(row)
+            coords = _RE_COORDS.findall(title.group(1)) if title else []
+            when = None
+            date = _RE_REPORT_DATE.search(row)
+            if date:
+                try:
+                    when = int(datetime.strptime(date.group(1), "%d.%m.%y %H:%M").timestamp())
+                except ValueError:
+                    when = None
+            rows[rid.group(1)] = {
+                "dot": dot.group(1) if dot else None,
+                "spy": "command/spy." in row,
+                "loot": loot,
+                "coords": ["%s|%s" % c for c in coords],
+                "when": when,
+            }
+        return rows
+
+    @staticmethod
     def report_groups(res):
         """
         Report-folder ids from the group selector on the report screen.
@@ -691,9 +747,11 @@ class Extractor:
             if forecast_match:
                 raw = forecast_match.group(1).replace("&quot;", '"')
                 forecast = json.loads(raw, strict=False)
+            report = _RE_FARM_ICON_REPORT.search(attrs)
             result.setdefault(vid, {})[kind] = {
                 "disabled": disabled,
                 "forecast": forecast,
+                "report_id": report.group(1) if report else None,
             }
         return result
 

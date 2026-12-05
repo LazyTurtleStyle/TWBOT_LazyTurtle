@@ -130,6 +130,8 @@ class BuildingManager:
             return False
 
         if existing_queue != 0 and existing_queue != len(self.waits):
+            self.adopt_ingame_queue()
+        if existing_queue != 0 and existing_queue != len(self.waits):
             if existing_queue > 1:
                 self.logger.warning(
                     "Building queue out of sync, waiting until %d manual actions are finished!",
@@ -175,6 +177,33 @@ class BuildingManager:
             self.logger.debug("Quick build action was completed, re-running function")
             return result
         return False
+
+    def adopt_ingame_queue(self):
+        """Take over the jobs already in the in-game HQ queue as our own waits.
+
+        The waits are only in memory, so after a restart (or when a job was
+        queued by hand) the bot saw a queue it did not place and sat idle until
+        every job had finished, leaving a free slot unused. The queue page says
+        when each job is done, which is all a wait is. Left untouched when the
+        page gave no finish time for a job - the old wait-it-out still applies.
+        """
+        jobs = self.queue_ingame or []
+        ready = [job.get("ready_at") for job in jobs]
+        if not jobs or any(not r for r in ready):
+            return
+        self.waits = sorted(float(r) for r in ready)
+        self.logger.info(
+            "Building queue: taking over %d queued job(s) the bot did not place "
+            "(restart or manual)", len(jobs)
+        )
+
+    def queued_level(self, building):
+        """The level a building reaches once the in-game queue is done."""
+        level = int(self.levels.get(building, 0))
+        for job in self.queue_ingame or []:
+            if job.get("building") == building and job.get("level"):
+                level = max(level, int(job["level"]))
+        return level
 
     def put_wait(self, wait_time):
         """
@@ -304,12 +333,15 @@ class BuildingManager:
                 )
 
         if need_farm:
-            build_data = "farm:%d" % (int(self.levels["farm"]) + 1)
+            # Count a farm level already in the in-game queue, or the entry
+            # would be dropped as done right after it was put in front
+            farm_level = self.queued_level("farm")
+            build_data = "farm:%d" % (farm_level + 1)
             if (
                     len(self.queue)
                     and "farm"
                     not in [x.split(":")[0] for x in self.queue[0: self.max_lookahead]]
-                    and int(self.levels["farm"]) != 30
+                    and farm_level < 30
             ):
                 self.queue.insert(0, build_data)
                 self.logger.info("Adding farm in front of queue (%s)", reason)
@@ -319,7 +351,9 @@ class BuildingManager:
             entry = self.queue[index]
             entry, min_lvl = entry.split(":")
             min_lvl = int(min_lvl)
-            if min_lvl <= self.levels[entry]:
+            # Already reached, or already in the in-game queue (also when that
+            # job was placed before a restart or by hand) -> done
+            if min_lvl <= max(self.levels[entry], self.queued_level(entry)):
                 self.queue.pop(index)
                 return self.get_next_building_action(index)
             if entry not in self.costs:

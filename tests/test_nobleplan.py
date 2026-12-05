@@ -117,6 +117,15 @@ def test_night_bonus_window_wraps_midnight_and_skips_anchors():
     assert [r["after_ms"] for r in rows] == [at(22, 50)], rows
 
 
+
+def test_pace_units_add_slower_variants_of_the_anti_set():
+    opts = P.anti_options({"axe": 800, "light": 100, "sword": 3, "ram": 50},
+                                  {"axe": 500, "light": 200}, 307, ("sword", "ram"))
+    assert opts[0] == {"axe": 500, "light": 100}
+    assert {"axe": 500, "light": 100, "sword": 1} in opts
+    assert {"axe": 500, "light": 100, "ram": 1} in opts
+    assert P.anti_options({"axe": 800}, {"axe": 500}, 307) == [{"axe": 500}]
+
 if __name__ == "__main__":
     failures = 0
     for name, fn in sorted(globals().items()):

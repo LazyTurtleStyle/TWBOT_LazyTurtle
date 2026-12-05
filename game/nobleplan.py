@@ -214,7 +214,7 @@ ANTI_MAX = {"axe": 500, "light": 200, "marcher": 100, "heavy": 100}
 POP = {"axe": 1, "light": 4, "marcher": 5, "heavy": 6}
 
 
-def anti_options(stock, maxima, min_pop):
+def anti_options(stock, maxima, min_pop, pace_units=()):
     """The anti-snipe sets a village can send, slowest first: everything it
     may send (capped by maxima), then LC alone and heavy alone - each faster,
     so a village too far for the full set may still make it with one of them."""
@@ -228,6 +228,13 @@ def anti_options(stock, maxima, min_pop):
         have = min(int(maxima.get(unit) or 0), int(stock.get(unit) or 0))
         if have >= need and set(full) != {unit}:
             out.append({unit: have})
+    # One slow unit riding along sets a slower pace (a sword 22 min/field, a
+    # ram 30), so the same village lands at other moments too.
+    if out and pace_units:
+        base = out[0]
+        for unit in pace_units:
+            if int(stock.get(unit) or 0) >= 1 and unit not in base:
+                out.append(dict(base, **{unit: 1}))
     return out
 
 
@@ -253,7 +260,10 @@ def anti_plan(nobles, sources, travel_seconds, now_ms, settings, busy_sends=()):
     vgap = int(settings.get("village_gap_ms", 60_000))
     per_minute = int(settings.get("per_minute") or 0)
     rate_gap = 60_000 // per_minute if per_minute else 0
-    options = {v: anti_options(s.get("stock") or {}, maxima, min_pop) for v, s in sources.items()}
+    pace_units = tuple(settings.get("pace_units") or ())
+    every_pace = bool(settings.get("every_pace"))
+    options = {v: anti_options(s.get("stock") or {}, maxima, min_pop, pace_units)
+               for v, s in sources.items()}
     sends = [int(b) for b in busy_sends]
     mine = []
     by_village = {}
@@ -269,7 +279,8 @@ def anti_plan(nobles, sources, travel_seconds, now_ms, settings, busy_sends=()):
                 send = aim - int(travel_seconds(vid, nb["target"], units)) * 1000
                 if send >= now_ms + lead:
                     cands.append((send, vid, units))
-                    break
+                    if not every_pace:
+                        break
         n = 0
         for send, vid, units in sorted(cands, key=lambda c: -c[0]):
             if n >= tries:

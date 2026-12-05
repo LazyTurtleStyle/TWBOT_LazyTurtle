@@ -1,0 +1,155 @@
+[
+  {
+    "building": "barracks",
+    "level": 1,
+    "build": {
+      "barracks": {
+        "spear": 50
+      }
+    },
+    "farm": [
+      {
+        "spear": 25
+      }
+    ]
+  },
+  {
+    "building": "barracks",
+    "level": 3,
+    "build": {
+      "barracks": {
+        "spear": 150
+      }
+    },
+    "farm": [
+      {
+        "spear": 40
+      }
+    ]
+  },
+  {
+    "building": "barracks",
+    "level": 5,
+    "build": {
+      "barracks": {
+        "spear": 250
+      }
+    },
+    "farm": [
+      {
+        "spear": 50
+      }
+    ]
+  },
+  {
+    "building": "stable",
+    "level": 1,
+    "upgrades": {
+      "spy": 1
+    },
+    "build": {
+      "barracks": {
+        "spear": 350
+      },
+      "stable": {
+        "spy": 20
+      }
+    },
+    "farm": [
+      {
+        "spear": 50
+      }
+    ]
+  },
+  {
+    "building": "stable",
+    "level": 3,
+    "upgrades": {
+      "light": 1,
+      "spy": 1
+    },
+    "build": {
+      "barracks": {
+        "spear": 500
+      },
+      "stable": {
+        "light": 50,
+        "spy": 40
+      }
+    },
+    "farm": [
+      {
+        "light": 6
+      },
+      {
+        "spear": 50
+      }
+    ]
+  },
+  {
+    "building": "barracks",
+    "level": 8,
+    "upgrades": {
+      "spear": 3,
+      "sword": 1,
+      "light": 3,
+      "spy": 1
+    },
+    "in_order": [
+      "barracks"
+    ],
+    "build": {
+      "barracks": {
+        "spear": 1500,
+        "sword": 1500
+      },
+      "stable": {
+        "light": 400,
+        "spy": 200
+      }
+    },
+    "farm": [
+      {
+        "light": 8
+      },
+      {
+        "spear": 50
+      }
+    ]
+  },
+  {
+    "building": "stable",
+    "level": 6,
+    "upgrades": {
+      "spear": 3,
+      "sword": 3,
+      "light": 3,
+      "spy": 1,
+      "ram": 1
+    },
+    "in_order": [
+      "barracks"
+    ],
+    "build": {
+      "barracks": {
+        "spear": 1500,
+        "sword": 1500
+      },
+      "stable": {
+        "light": 750,
+        "spy": 400
+      },
+      "garage": {
+        "ram": 30
+      }
+    },
+    "farm": [
+      {
+        "light": 10
+      },
+      {
+        "spear": 50
+      }
+    ]
+  }
+]

@@ -30,7 +30,8 @@ resource whose Koers is at or below its start (max_rate) is sold until the
 Koers would pass its stop (stop_rate), out of
 villages' resources above premium.keep_pct, cheapest resource first, capped at
 premium.max_pp_per_day. Every sale is quoted by the game first and only
-confirmed when the quote still holds. It never buys.
+confirmed when the quote still holds. With buy on it also buys, but only at
+the extremes: see plan_buy().
 
 Settings live in config.json under "premium". Tracking and selling ship off.
 """
@@ -81,6 +82,32 @@ DEFAULTS = {
     "max_pp_per_day": 50,
     # Never sell a resource a village is short of next to its own other two.
     "skip_short": True,
+    # Sell against the market's own level instead of fixed numbers: start when
+    # the Koers is sell_start_pct below the median of the last 24 hours and
+    # keep going until it is less than sell_stop_pct below it.
+    "sell_relative": False,
+    # Sell only what a village has above the average of its three resources,
+    # so the cheapest one is not sold down while the others pile up.
+    "sell_surplus_only": False,
+    # Spread a reading's sale over the resources a merchant (1000) at a time:
+    # each goes to the resource that is cheapest at that moment, never taking
+    # one below the smallest of the other two, so the mix stays even.
+    "sell_balanced": False,
+    # A resource at or above this percent of the warehouse is sold down by ten
+    # points whatever the Koers - it would otherwise overflow (0 = off).
+    "sell_overflow_pct": 0,
+    "sell_start_pct": 20,
+    "sell_stop_pct": 10,
+    # Buying: only at the extremes, when a point buys at least buy_min_rate of
+    # a resource (0 = never) AND at least buy_vs_median times the Koers the
+    # exchange usually had over the last day.
+    "buy": False,
+    "buy_min_rate": {"wood": 0, "stone": 0, "iron": 0},
+    "buy_vs_median": 1.5,
+    "buy_max_pp_per_read": 25,
+    "buy_max_pp_per_day": 100,
+    # Fill the reading village's warehouse up to this percent, never more.
+    "buy_fill_pct": 90,
 }
 
 
@@ -97,6 +124,22 @@ def settings(config):
     # Never below the start: a stop under it would end every sale before it began.
     conf["stop_rate"] = {r: max(conf["max_rate"][r], int(_num(stops.get(r), 0)))
                          if conf["max_rate"][r] else 0 for r in RESOURCES}
+    buys = dict(DEFAULTS["buy_min_rate"])
+    buys.update({r: v for r, v in (raw.get("buy_min_rate") or {}).items() if r in RESOURCES})
+    conf["buy_min_rate"] = {r: max(0, int(_num(buys.get(r), 0))) for r in RESOURCES}
+    conf["buy_vs_median"] = max(0.0, float(_num(conf["buy_vs_median"], 1.5)))
+    for key in ("buy_max_pp_per_read", "buy_max_pp_per_day"):
+        conf[key] = max(0, int(_num(conf[key], DEFAULTS[key])))
+    conf["buy_fill_pct"] = min(100, max(0, int(_num(conf["buy_fill_pct"], 90))))
+    conf["buy"] = bool(conf["buy"])
+    conf["sell_relative"] = bool(conf["sell_relative"])
+    conf["sell_surplus_only"] = bool(conf["sell_surplus_only"])
+    conf["sell_balanced"] = bool(conf["sell_balanced"])
+    overflow = int(_num(conf["sell_overflow_pct"], 0))
+    conf["sell_overflow_pct"] = min(100, max(20, overflow)) if overflow > 0 else 0
+    conf["sell_start_pct"] = min(90, max(0, int(_num(conf["sell_start_pct"], 20))))
+    conf["sell_stop_pct"] = min(conf["sell_start_pct"],
+                                max(0, int(_num(conf["sell_stop_pct"], 10))))
     low = max(1, int(_num(conf["track_min_minutes"], 13)))
     high = max(low, int(_num(conf["track_max_minutes"], 19)))
     conf["track_min_minutes"], conf["track_max_minutes"] = low, high
@@ -144,6 +187,31 @@ def koers(stock, capacity, constants, buy_tax):
         steps += 1
         amount -= 1
     return amount
+
+
+def buy_cost(stock, capacity, constants, buy_tax, amount):
+    """Points that buying amount resources costs, tax included: the price
+    rises as the stock drops over the purchase."""
+    now = marginal_rate(stock, capacity, constants)
+    after = marginal_rate(stock - amount, capacity, constants)
+    return (1 + (buy_tax or 0)) * (now + after) * amount / 2
+
+
+def buy_amount(stock, capacity, constants, buy_tax, points):
+    """The most resources points premium points buy right now, out of the
+    exchange's stock."""
+    if points <= 0 or stock <= 0 or marginal_rate(stock, capacity, constants) <= 0:
+        return 0
+    lo, hi = 0, int(stock)
+    if buy_cost(stock, capacity, constants, buy_tax, hi) <= points:
+        return hi
+    while lo < hi:
+        mid = (lo + hi + 1) // 2
+        if buy_cost(stock, capacity, constants, buy_tax, mid) <= points:
+            lo = mid
+        else:
+            hi = mid - 1
+    return lo
 
 
 def snapshot(data, now=None):
@@ -244,6 +312,86 @@ def short_resources(stock, margin_pct):
     return {r for r in RESOURCES if stock.get(r, 0) < mean * (1 - margin_pct / 100.0)}
 
 
+def _overflowing(village, res, pct):
+    """Whether a village holds at least pct percent of its warehouse of res."""
+    storage = int(village.get("storage_max") or 0)
+    have = int((village.get("resources") or {}).get(res, 0) or 0)
+    return storage > 0 and have * 100 >= storage * pct
+
+
+def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
+    """plan_sales with sell_balanced: a merchant load (1000) at a time, each to
+    the resource that is cheapest right then on the simulated market, among
+    those whose Koers is at or below the start (or already selling and still
+    under the stop), above the keep share, not short, and not below the
+    smallest of the village's other two. The loads are then summed per village
+    and resource and sized to whole points, like plan_sales."""
+    remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
+    consts = snap.get("constants") or {}
+    sell_tax = (snap.get("tax") or {}).get("sell", 0)
+    buy_tax = (snap.get("tax") or {}).get("buy", 0)
+    stock = dict(snap["stock"])
+    loads = {}
+    opened = set()
+    donors = sorted((villages or {}).items(),
+                    key=lambda kv: -sum(int(v or 0) for v in ((kv[1].get("resources") or {}).values())))
+    for vid, v in donors:
+        have = {r: int((v.get("resources") or {}).get(r, 0) or 0) for r in RESOURCES}
+        storage = int(v.get("storage_max") or 0)
+        free = (v.get("merchants") or {}).get("free")
+        if str(vid) == str(read_village) and snap.get("merchants") is not None:
+            free = snap["merchants"]
+        free = int(free) if free is not None else 1000
+        short = short_resources(have, margin_pct) if conf["skip_short"] else set()
+        points_so_far = 0.0
+        while free > 0 and points_so_far < remaining:
+            best = None
+            for r in RESOURCES:
+                cap = snap["capacity"][r]
+                if r in short or stock[r] + 1000 > cap:
+                    continue
+                if have[r] - 1000 < storage * conf["keep_pct"] // 100:
+                    continue
+                if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r):
+                    continue
+                k = koers(stock[r], cap, consts, buy_tax) or 10 ** 9
+                start = conf["max_rate"].get(r) or 0
+                stop = conf["stop_rate"].get(r) or start
+                if not start or k > (stop if r in opened else start):
+                    continue
+                if best is None or k < best[0]:
+                    best = (k, r)
+            if best is None:
+                break
+            r = best[1]
+            opened.add(r)
+            points_so_far += points_for(stock[r], snap["capacity"][r], consts, sell_tax, 1000)
+            stock[r] += 1000
+            have[r] -= 1000
+            free -= 1
+            loads[(str(vid), r)] = loads.get((str(vid), r), 0) + 1000
+        remaining -= int(points_so_far)
+    sales = []
+    stock = dict(snap["stock"])
+    for (vid, r), amount in sorted(loads.items(), key=lambda kv: -kv[1]):
+        cap = snap["capacity"][r]
+        points = int(points_for(stock[r], cap, consts, sell_tax, amount))
+        if points < 1:
+            continue
+        ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
+        while ask is None and points > 1:
+            points -= 1
+            ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
+        if ask is None:
+            continue
+        sales.append({"village": vid, "res": r, "amount": ask, "points": points, "budget": amount,
+                      "limit": conf["stop_rate"].get(r) or conf["max_rate"].get(r)})
+        stock[r] += ask
+        if len(sales) >= MAX_SALES_PER_READ:
+            break
+    return sales
+
+
 def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
     """What to sell against this reading: [{village, res, amount, points}].
 
@@ -254,6 +402,8 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     warehouse and what its free merchants carry. The simulated stock rises with
     every planned sale, so the next one is priced on the market it leaves.
     """
+    if conf.get("sell_balanced"):
+        return plan_balanced(snap, conf, villages, sold_today, margin_pct, read_village)
     remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
     consts = snap.get("constants") or {}
     sell_tax = (snap.get("tax") or {}).get("sell", 0)
@@ -263,15 +413,20 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     # one resource, and a village selling iron has that many fewer for wood.
     merchants_left = {}
     order = sorted(RESOURCES, key=lambda r: snap["koers"].get(r) or 10 ** 9)
+    overflow = conf.get("sell_overflow_pct") or 0
     for res in order:
         start = conf["max_rate"].get(res) or 0
         limit = conf["stop_rate"].get(res) or start
-        if not start or remaining <= 0 or len(sales) >= MAX_SALES_PER_READ:
+        if remaining <= 0 or len(sales) >= MAX_SALES_PER_READ:
             continue
         # Only a Koers at or below the start opens a sale; once open it runs
-        # on until the price would pass the stop.
-        if (snap["koers"].get(res) or 10 ** 9) > start:
-            continue
+        # on until the price would pass the stop. A resource about to overflow
+        # a warehouse sells at any price, but only what overflows.
+        cheap = bool(start) and (snap["koers"].get(res) or 10 ** 9) <= start
+        if not cheap:
+            if not overflow or not any(_overflowing(v, res, overflow) for v in (villages or {}).values()):
+                continue
+            limit = 10 ** 6
         cap = snap["capacity"][res]
         sim = dict(snap, stock=dict(stock, **{res: stock[res]}),
                    room=dict(snap["room"], **{res: max(0, cap - stock[res])}))
@@ -289,6 +444,12 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
                 # count is live, and fresher than any snapshot.
                 free = snap["merchants"]
             spare = have[res] - storage * conf["keep_pct"] // 100
+            if conf.get("sell_surplus_only"):
+                spare = min(spare, have[res] - sum(have.values()) // 3)
+            if overflow and _overflowing(v, res, overflow):
+                spare = max(spare if cheap else 0, have[res] - storage * (overflow - 10) // 100)
+            elif not cheap:
+                continue
             if free is not None:
                 free = merchants_left.setdefault(str(vid), int(free))
             if free is None:
@@ -316,13 +477,143 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
             if points <= 0 or amount is None:
                 continue
             sales.append({"village": vid, "res": res, "amount": amount, "points": points,
-                          "budget": budget})
+                          "budget": budget, "limit": limit})
             if vid in merchants_left:
                 merchants_left[vid] -= -(-amount // 1000)
             stock[res] += amount
             left -= points
             remaining -= points
     return sales
+
+
+def usual_koers(history, now, hours=24):
+    """The median Koers of each resource over the last `hours` of readings."""
+    rows = [h for h in history or [] if int(h.get("ts", 0)) >= now - hours * 3600]
+    out = {}
+    for r in RESOURCES:
+        seen = sorted(h["koers"][r] for h in rows if (h.get("koers") or {}).get(r))
+        if seen:
+            out[r] = seen[len(seen) // 2]
+    return out
+
+
+def selling_rates(conf, history, now):
+    """The settings with sell_relative applied: start and stop for each
+    resource taken from the median Koers of the last day, so they follow the
+    market as it fills up. Fixed rates stay for a resource with no history."""
+    if not conf.get("sell_relative"):
+        return conf
+    usual = usual_koers(history, now)
+    start, stop = dict(conf["max_rate"]), dict(conf["stop_rate"])
+    for r, median in usual.items():
+        start[r] = int(median * (100 - conf["sell_start_pct"]) / 100)
+        stop[r] = max(start[r], int(median * (100 - conf["sell_stop_pct"]) / 100))
+    return dict(conf, max_rate=start, stop_rate=stop, usual=usual)
+
+
+def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None):
+    """At most one purchase against this reading: {res, amount, points, koers},
+    or None. Only a resource whose Koers is at or above its buy_min_rate and
+    buy_vs_median times its usual Koers qualifies, the most extreme first; the
+    purchase is capped by the points per read and per day, the points the
+    account holds, the exchange's stock and the reading village's warehouse."""
+    if not conf.get("buy") or not village:
+        return None
+    now = now or snap.get("ts") or time.time()
+    usual = usual_koers(history, now)
+    budget = min(conf["buy_max_pp_per_read"],
+                 conf["buy_max_pp_per_day"] - int(bought_today or 0))
+    if points_left is not None:
+        budget = min(budget, int(points_left))
+    if budget < 1:
+        return None
+    consts = snap.get("constants") or {}
+    buy_tax = (snap.get("tax") or {}).get("buy", 0)
+    picks = []
+    for res in RESOURCES:
+        floor = conf["buy_min_rate"].get(res) or 0
+        k = snap["koers"].get(res) or 0
+        if not floor or k < floor:
+            continue
+        if usual.get(res) and k < conf["buy_vs_median"] * usual[res]:
+            continue
+        picks.append((k / float(usual.get(res) or k), res))
+    storage = int(village.get("storage_max") or 0)
+    for _, res in sorted(picks, reverse=True):
+        space = storage * conf["buy_fill_pct"] // 100 - int(village.get(res) or 0)
+        stock, cap = snap["stock"][res], snap["capacity"][res]
+        amount = min(buy_amount(stock, cap, consts, buy_tax, budget), space, stock)
+        points = int(math.ceil(buy_cost(stock, cap, consts, buy_tax, amount))) if amount > 0 else 0
+        if points < 1 or amount < snap["koers"][res]:
+            continue
+        return {"res": res, "amount": int(amount), "points": points,
+                "koers": snap["koers"][res], "usual": usual.get(res)}
+    return None
+
+
+def execute_buy(wrapper, village_id, buy, floor):
+    """Quote, check, confirm a purchase. Returns (points spent, error). The
+    quote must still give at least floor resources per point (less the quote
+    slack) and cost no more points than planned."""
+    res, amount = buy["res"], int(buy["amount"])
+    raw = wrapper.get_api_action(
+        village_id, action="exchange_begin", params={"screen": "market"},
+        data={"buy_%s" % res: amount})
+    row = _row_for(_body(raw), res)
+    if row is None:
+        return 0, "no quote from the exchange: %s" % str(raw)[:300]
+    for attempt in range(2):
+        if row.get("error"):
+            return 0, str(row.get("error"))
+        points = abs(float(row.get("cost") or 0))
+        got = abs(int(row.get("amount") or 0))
+        if points < 1 or not got:
+            return 0, "the quote buys nothing"
+        if points > buy["points"]:
+            return 0, "the quote costs %d points, more than the %d planned" % (points, buy["points"])
+        if floor and got / points < floor / QUOTE_SLACK:
+            return 0, "price moved: %d per point" % (got / points)
+        answer = _body(wrapper.get_api_action(
+            village_id, action="exchange_confirm", params={"screen": "market"},
+            data={"rate_%s" % res: row.get("rate_hash"), "buy_%s" % res: got, "mb": "1"}))
+        if isinstance(answer, dict) and answer.get("success") is True:
+            return int(points), None
+        requote = _row_for((answer or {}).get("transactions")
+                           if isinstance(answer, dict) else None, res)
+        if requote is None or attempt:
+            return 0, "not confirmed: %s" % str(answer)[:400]
+        row = requote
+    return 0, "market kept moving"
+
+
+def buy(wrapper, snap, conf, state, village_id, game_state, now):
+    """Buy into this reading if the settings allow; records the purchase."""
+    daily = state.setdefault("bought", {})
+    today = _today(now)
+    for day in list(daily):
+        if day != today:
+            daily.pop(day, None)
+    gs = game_state or {}
+    village = dict(gs.get("village") or {})
+    pp = (gs.get("player") or {}).get("pp")
+    plan = plan_buy(snap, conf, load_history(), village,
+                    int(pp) if pp is not None else None, daily.get(today, 0), now)
+    if not plan:
+        return None
+    points, error = execute_buy(wrapper, village_id, plan, conf["buy_min_rate"].get(plan["res"]))
+    entry = dict(plan, kind="buy", village=str(village_id), ts=int(time.time()),
+                 ok=bool(points), planned=plan["points"], points=points or 0, error=error)
+    state.setdefault("buys", []).append(entry)
+    del state["buys"][:-SALES_KEPT]
+    if points:
+        daily[today] = daily.get(today, 0) + points
+        logger.info("Bought %d %s for %d premium points (%d per point, usually %s)",
+                    plan["amount"], plan["res"], points, plan["koers"], plan["usual"])
+        Notification.send("TWB premium: bought %d %s for %d points (%d per point, usually %s)" % (
+            plan["amount"], plan["res"], points, plan["amount"] // max(1, points), plan["usual"]))
+    else:
+        logger.warning("Premium purchase of %d %s not done: %s", plan["amount"], plan["res"], error)
+    return entry
 
 
 def _body(result):
@@ -416,11 +707,12 @@ def sell(wrapper, snap, conf, config, state, now):
         if day != today:
             daily.pop(day, None)
     margin = int(((config or {}).get("balancer") or {}).get("ratio_margin_pct", 20) or 20)
+    conf = selling_rates(conf, load_history(), now)
     plan = plan_sales(snap, conf, _managed_villages(), daily.get(today, 0), margin,
                       read_village=state.get("read_village"))
     sales = state.setdefault("sales", [])
     for sale in plan:
-        points, error = execute_sale(wrapper, sale, conf["stop_rate"].get(sale["res"]))
+        points, error = execute_sale(wrapper, sale, sale.get("limit") or conf["stop_rate"].get(sale["res"]))
         entry = dict(sale, ts=int(time.time()), ok=bool(points), points=points or 0,
                      planned=sale["points"], error=error)
         sales.append(entry)
@@ -483,7 +775,7 @@ def watch(wrapper, village_id, config, now=None):
     fall into a fixed rhythm.
     """
     conf = settings(config)
-    if not (conf["track_market"] or conf["sell"]) or not village_id:
+    if not (conf["track_market"] or conf["sell"] or conf["buy"]) or not village_id:
         return None
     state = load_state()
     now = now or time.time()
@@ -511,6 +803,12 @@ def watch(wrapper, village_id, config, now=None):
     if conf["sell"] and any(snap["room"].values()):
         try:
             sell(wrapper, snap, conf, config, state, now)
+        finally:
+            save_state(state)
+    if conf["buy"]:
+        try:
+            buy(wrapper, snap, conf, state, village_id,
+                Extractor.game_state(getattr(page, "text", "") or ""), now)
         finally:
             save_state(state)
     logger.info("Premium exchange: %s", ", ".join(
