@@ -355,7 +355,13 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
                 # Not further below the smallest of the other two than a few
                 # loads: with an even mix that still lets the cheapest go first
                 # and then rotates, instead of selling nothing at all.
+                # Only the resources the village holds most of (within a few
+                # loads of the largest) compete on price, and none goes more
+                # than those few loads below the smallest of the other two: an
+                # even mix sells the cheapest first and then rotates.
                 slack = max(3000, storage * 5 // 100)
+                if have[r] < max(have.values()) - slack:
+                    continue
                 if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r) - slack:
                     continue
                 k = koers(stock[r], cap, consts, buy_tax) or 10 ** 9
