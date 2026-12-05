@@ -2704,6 +2704,8 @@ class DataReader:
                     "per_minute": int(body.get("per_minute") or 3), "maxima": maxima,
                     "aim_before_ms": int(body.get("aim_before_ms") or 5),
                     "min_pop": int(body.get("min_pop") or 307),
+                    "pace_units": [u for u in (body.get("pace_units") or []) if u in ("spear", "sword", "ram", "catapult")],
+                    "every_pace": bool(body.get("every_pace")),
                     "lead_ms": int(float(body.get("lead_seconds") or 90) * 1000)}
         rows = nobleplan.anti_plan(chosen, sources, travel, now, settings, busy)
         world = DataReader.world_villages()
