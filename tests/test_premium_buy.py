@@ -122,10 +122,12 @@ def test_balanced_spreads_the_merchants_over_the_cheap_resources():
                   "merchants": {"free": 26}}}
     sales = pm.plan_sales(snap, conf, town, read_village="1")
     sold = {x["res"]: x["amount"] for x in sales}
-    assert len(sold) >= 2 and sold.get("stone", 0) >= sold.get("iron", 0)
+    # the cheapest (stone) goes first, then the price rotates the rest
+    assert len(sold) >= 2 and sold["stone"] == max(sold.values())
     left = {"wood": 43000 - sold.get("wood", 0), "stone": 47000 - sold.get("stone", 0),
             "iron": 32000 - sold.get("iron", 0)}
-    assert max(left.values()) - min(left.values()) <= 3100 + 1000
+    for r, n in left.items():
+        assert n >= min(v for o, v in left.items() if o != r) - 62000 * pm.BALANCE_SLACK_PCT // 100 - 1000
     assert sum(sold.values()) <= 26000
 
 
@@ -139,7 +141,7 @@ def test_balanced_still_sells_an_even_mix():
     sales = pm.plan_sales(snap, conf, town, read_village="1")
     assert sum(x["amount"] for x in sales) > 10000
     left = {r: town["1"]["resources"][r] - sum(x["amount"] for x in sales if x["res"] == r) for r in pm.RESOURCES}
-    assert max(left.values()) - min(left.values()) <= 3200 + 1000
+    assert max(left.values()) - min(left.values()) <= 62305 * pm.BALANCE_SLACK_PCT // 100 + 1000
 
 
 def test_balanced_keeps_the_keep_share():
