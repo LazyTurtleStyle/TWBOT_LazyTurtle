@@ -307,6 +307,11 @@ def next_send_ts(path=None, lead=PRESTAGE_SECONDS):
                for c in pending)
 
 
+# A pending command whose launch moment passed more than this long ago is
+# dropped instead of sent late.
+MAX_LATE_SECONDS = 120
+
+
 def claim_due(path=None, lead=0.0, now=None):
     """Atomically move every due pending command to 'sending' and return them, so
     a command is claimed by exactly one caller (no double-send).
@@ -326,6 +331,15 @@ def claim_due(path=None, lead=0.0, now=None):
                 status == "sending"
                 and now - int(c.get("claimed_at", 0)) > STALE_SENDING_SECONDS
             )
+            late = now - float(c.get("send_ts", 0))
+            if status == "pending" and due and late > MAX_LATE_SECONDS:
+                # Its launch moment is long gone (the bot was stopped, logged
+                # out, or the queue was restored from an archive): sending now
+                # would land hours or days off the plan, on targets that may
+                # have changed hands since. Never fire it.
+                c["status"] = "failed"
+                c["result"] = "missed: its launch was %d min ago, not sent" % (late // 60)
+                continue
             if (status == "pending" and due) or stale:
                 c["status"] = "sending"
                 c["claimed_at"] = int(time.time())
