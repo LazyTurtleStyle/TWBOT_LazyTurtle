@@ -307,6 +307,10 @@ def next_send_ts(path=None, lead=PRESTAGE_SECONDS):
                for c in pending)
 
 
+# Once a command is prepared its launch should be seconds away; a longer wait
+# means the game's travel time differs from the planned one.
+MAX_PREPARED_WAIT = 180
+
 # A pending command whose launch moment passed more than this long ago is
 # dropped instead of sent late.
 MAX_LATE_SECONDS = 120
@@ -788,6 +792,15 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
         lead = network_lead + correction / 1000.0
         lead_ms = lead * 1000.0
         wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
+        if wait > MAX_PREPARED_WAIT:
+            # The game's travel time is shorter than the one the send moment
+            # was planned on (another pace than expected), so the launch is
+            # still far off. Sleeping here would hold the one runner thread and
+            # every command queued behind it; refuse this one instead.
+            msg = ("the game's travel time (%ds) is %.0f min shorter than planned - "
+                   "not sent, re-plan it" % (duration, wait / 60))
+            logger.warning("Scheduled attack %s: %s", command_id, msg)
+            return [(False, msg) for _ in confirm_list], aimed_on, lead_ms
         if wait > PRESYNC_SECONDS + 0.5:
             time.sleep(wait - PRESYNC_SECONDS)
             before = clock.offset_ms
