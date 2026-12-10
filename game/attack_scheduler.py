@@ -316,6 +316,17 @@ MAX_PREPARED_WAIT = 180
 MAX_LATE_SECONDS = 120
 
 
+def _group_landed(commands):
+    """Per guard group with a `need`: how many of its tries were sent and kept
+    (a try that landed outside its window was recalled and counts as failed)."""
+    landed = {}
+    for c in commands:
+        g = c.get("guard") or {}
+        if g.get("need") and g.get("group") and c.get("status") == "sent":
+            landed[g["group"]] = landed.get(g["group"], 0) + 1
+    return landed
+
+
 def claim_due(path=None, lead=0.0, now=None):
     """Atomically move every due pending command to 'sending' and return them, so
     a command is claimed by exactly one caller (no double-send).
@@ -328,8 +339,16 @@ def claim_due(path=None, lead=0.0, now=None):
     claimed = []
 
     def mut(commands):
+        landed = _group_landed(commands)
         for c in commands:
             status = c.get("status")
+            g = c.get("guard") or {}
+            if status == "pending" and g.get("need") \
+                    and landed.get(g.get("group"), 0) >= int(g["need"]):
+                # Tries on one target: enough of them already went and stayed.
+                c["status"] = "cancelled"
+                c["result"] = "not needed: %d of its group already sent" % landed[g["group"]]
+                continue
             due = float(c.get("send_ts", 0)) - command_prestage(c, lead) <= now
             stale = (
                 status == "sending"
