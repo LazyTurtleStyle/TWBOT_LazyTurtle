@@ -714,34 +714,64 @@ def execute_sale(wrapper, sale, limit):
     quote, the way its own screen asks you again. A fresh quote that still
     passes every check is confirmed once more; one that does not ends the
     sale with the game's own reason.
+
+    The game rounds a sale up to whole points. When that rounding asks more
+    than the village may give, the sale is asked again for one point less
+    instead of being dropped.
     """
+    points, error, over = _sell_once(wrapper, sale, limit)
+    if over:
+        sold, quoted = over
+        if quoted >= 2:
+            # Half a point under the next-lower whole point: the game rounds
+            # that request up to exactly one point fewer.
+            smaller = int(sold - 1.5 * sold / quoted)
+            if 0 < smaller < int(sale["amount"]):
+                return _sell_once(wrapper, dict(sale, amount=smaller), limit)[:2]
+    return points, error
+
+
+def _sell_once(wrapper, sale, limit):
+    """One quote-and-confirm round: (points, error, over), over being
+    (amount, points) of a quote that wanted more than the sale's budget."""
     res, amount = sale["res"], int(sale["amount"])
     raw = wrapper.get_api_action(
         sale["village"], action="exchange_begin", params={"screen": "market"},
         data={"sell_%s" % res: amount})
     row = _row_for(_body(raw), res)
     if row is None:
-        return 0, "no quote from the exchange: %s" % str(raw)[:300]
+        return 0, "no quote from the exchange: %s" % str(raw)[:300], None
     points, sold, error = _check_quote(row, sale, limit)
     if error:
-        return 0, error
+        return 0, error, _over_budget(row, sale)
     for attempt in range(2):
         answer = _body(wrapper.get_api_action(
             sale["village"], action="exchange_confirm", params={"screen": "market"},
             data={"rate_%s" % res: row.get("rate_hash"), "sell_%s" % res: sold, "mb": "1"}))
         if isinstance(answer, dict) and answer.get("success") is True:
-            return int(points), None
+            return int(points), None, None
         requote = _row_for((answer or {}).get("transactions")
                            if isinstance(answer, dict) else None, res)
         if requote is None:
-            return 0, "not confirmed: %s" % str(answer)[:400]
+            return 0, "not confirmed: %s" % str(answer)[:400], None
         if attempt:
             break
         row = requote
         points, sold, error = _check_quote(row, sale, limit)
         if error:
-            return 0, "market moved before the confirmation: %s" % error
-    return 0, "market kept moving: %s" % str(answer)[:400]
+            return 0, "market moved before the confirmation: %s" % error, _over_budget(row, sale)
+    return 0, "market kept moving: %s" % str(answer)[:400], None
+
+
+def _over_budget(row, sale):
+    """(amount, points) when this quote failed only on the village's budget."""
+    if not row or row.get("error") or not sale.get("budget"):
+        return None
+    sold = abs(int(row.get("amount") or 0))
+    points = abs(float(row.get("cost") or 0))
+    if sold > sale["budget"] and points >= 1:
+        return sold, int(round(points))
+    return None
 
 
 def _today(now):

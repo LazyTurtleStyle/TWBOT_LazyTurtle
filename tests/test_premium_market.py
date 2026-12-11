@@ -223,11 +223,39 @@ def test_a_refused_quote_is_not_confirmed():
     assert len(ex.calls) == 1
 
 
+class RoundingExchange(Exchange):
+    """Sells whole points of `per` resources each, rounding a request up."""
+
+    def __init__(self, per, **kw):
+        super().__init__(**kw)
+        self.per = per
+        self.asked = []
+
+    def get_api_action(self, village_id, action, params=None, data=None):
+        if action == "exchange_begin":
+            res = [k[5:] for k in data if k.startswith("sell_")][0]
+            self.asked.append(data["sell_" + res])
+            pts = -(-data["sell_" + res] // self.per)
+            self.cost = -float(pts)
+            data = dict(data, **{"sell_" + res: pts * self.per})
+        return super().get_api_action(village_id, action, params, data)
+
+
 def test_a_quote_past_the_village_budget_is_not_confirmed():
-    ex = Exchange(cost=-2.0)
+    ex = Exchange(cost=-1.0)   # one point: nothing smaller to ask for
     points, error = pm.execute_sale(ex, {"village": "1", "res": "iron", "amount": 475,
-                                         "points": 2, "budget": 300}, 300)
+                                         "points": 1, "budget": 300}, 600)
     assert points == 0 and "more than" in error and len(ex.calls) == 1
+
+
+def test_a_quote_rounded_past_the_budget_sells_one_point_less():
+    # 37000 may go; the game rounds a 36857 request up to 98 points = 37044.
+    ex = RoundingExchange(per=378)
+    points, error = pm.execute_sale(ex, {"village": "1", "res": "stone", "amount": 36857,
+                                         "points": 97, "budget": 37000}, 400)
+    assert (points, error) == (97, None)
+    assert ex.asked[0] == 36857 and 96 * 378 < ex.asked[1] <= 97 * 378
+    assert ex.calls[-1] == ("exchange_confirm", {"rate_stone": "abc", "sell_stone": 97 * 378, "mb": "1"})
 
 
 # -- start and stop ---------------------------------------------------------
@@ -313,6 +341,17 @@ def test_a_fresh_quote_past_the_price_limit_is_not_confirmed():
     points, error = pm.execute_sale(ex, {"village": "1", "res": "wood", "amount": 2500,
                                          "points": 10}, 300)
     assert points == 0 and "price moved" in error and ex.confirms == 1
+
+
+def test_a_fresh_quote_past_the_budget_is_asked_again_smaller():
+    # The 15:59 case: the market moved, and the fresh quote wanted more than
+    # the village may give.
+    ex = MovingExchange(requote_cost=-10.0, cost=-10.0)
+    points, error = pm.execute_sale(ex, {"village": "1", "res": "wood", "amount": 2500,
+                                         "points": 10, "budget": 2550}, 300)
+    assert error is None and points == 10
+    begins = [c[1]["sell_wood"] for c in ex.calls if c[0] == "exchange_begin"]
+    assert begins[0] == 2500 and begins[1] < 2550
 
 
 def test_check_now_makes_the_watcher_read_at_once():
