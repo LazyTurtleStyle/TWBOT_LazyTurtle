@@ -163,7 +163,9 @@
 			{% if c.log %}
 			<div class="table-responsive ev-scroll">
 				<table class="table table-sm table-striped mb-0 ev-log">
-					{% if c.gift %}
+					{% if c.tower %}
+					<thead><tr><th>When</th><th>Regiment</th><th class="text-right">Defence</th><th></th></tr></thead>
+					{% elif c.gift %}
 					<thead><tr><th>When</th><th>Gift</th><th></th></tr></thead>
 					{% elif c.craft %}
 					<thead><tr><th>When</th><th>Metals</th><th>Item</th><th></th></tr></thead>
@@ -175,7 +177,11 @@
 					{% for a in c.log %}
 					<tr>
 						<td class="faint">{{ a.ts|ago }}</td>
-						{% if c.gift %}
+						{% if c.tower %}
+						<td>{{ 'Attack' if a.action == 'attack' else 'Defend' }} tile {{ a.tile }}</td>
+						<td class="text-right mono">{{ a.before }} &rarr; {{ a.after }}</td>
+						<td>{% if a.taken %}<span class="badge gold">taken</span>{% endif %}</td>
+						{% elif c.gift %}
 						<td>{{ a.item }}</td>
 						<td>{% if a.doubled %}<span class="badge gold">doubled</span>{% endif %}</td>
 						{% elif c.craft %}
@@ -210,6 +216,34 @@
 		</div>
 	</div>
 	<div class="col-lg-6">
+		{% if c.tower and c.tower.sectors %}
+		<div class="card mb-3">
+			<div class="card-header py-2"><strong>Sectors</strong>
+				<small class="text-muted ml-2">your team: {{ c.tower.team }}{% if c.tower.cycle_end %} &middot; glory paid {{ c.tower.cycle_end|ts }}{% endif %}</small></div>
+			<div class="table-responsive">
+				<table class="table table-sm table-striped mb-0">
+					<thead><tr><th>Tile</th><th>Held by</th><th class="text-right">Defence</th>
+						<th class="text-right">Glory</th><th class="text-right">Votes</th><th class="text-right">Worth</th><th></th></tr></thead>
+					<tbody>
+					{% for o in c.tower.sectors %}
+					<tr>
+						<td>{{ o.tile }}</td>
+						<td>{{ c.tower.teams.get(o.team, '—') }}</td>
+						<td class="text-right mono">{{ o.defense }} / {{ o.max }}</td>
+						<td class="text-right mono">{{ o.glory }}</td>
+						<td class="text-right mono">{{ o.votes or '' }}</td>
+						<td class="text-right mono">{{ o.worth }}</td>
+						<td>{% if loop.first and o.worth > 0 %}<span class="badge ember">next regiment: {{ o.action }}</span>{% endif %}</td>
+					</tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			<div class="card-body py-2 small text-muted">Worth = glory &times; 2.5 / defence: how close one regiment brings
+				the sector to changing hands, times what it pays; team votes add up to double. Own sectors at their
+				maximum are worth nothing.</div>
+		</div>
+		{% endif %}
 		{% if c.gift %}
 		<div class="card mb-3">
 			<div class="card-header py-2"><strong>Gifts won</strong></div>

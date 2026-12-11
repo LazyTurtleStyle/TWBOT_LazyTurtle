@@ -5218,6 +5218,8 @@ class EventOverview:
             "craft": snapshot.get("craft") or {},
             # The gift vault: Openers in stock, gifts opened, what is revealed.
             "gift": snapshot.get("gift") or {},
+            # The tower battle: the sectors with what a regiment is worth there.
+            "tower": snapshot.get("tower") or {},
             "ranks_event": snapshot.get("ranks_event") or [],
             "totals": {"actions": int(totals.get("actions") or 0),
                        "discovered": int(totals.get("discovered") or 0),

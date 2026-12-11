@@ -1202,6 +1202,206 @@ def _gift_record(state, actions):
         state["log"] = (actions + state.get("log", []))[:MAX_LOG]
 
 
+# -- the tower (event_hold_sectors, "Strijd om de Toren") -------------------
+#
+# Three teams of up to 40 players fight over seven sectors around a tower.
+# A regiment (one an hour, ten at most) either attacks a sector another team
+# holds, lowering its defence by 1-4, or defends one of your own team's,
+# raising it by 1-4 up to its maximum. A sector whose defence reaches zero is
+# taken and starts again at a quarter of its maximum. At the end of each daily
+# cycle every player is paid glory for the sectors their team holds (50, 100
+# or 200 by quality - the tower is the 200), more on the last two days, plus
+# a little for their place in the attack and defence rankings.
+#
+# So the one decision is where each regiment goes, and it is the same
+# question both ways: which sector is closest to changing hands, weighted by
+# what it pays. An enemy sector at 40 defence is nearly taken; an own sector at
+# 40 is nearly lost; one at its maximum gains nothing from defending. Where
+# the team has said it is going (its votes) a regiment is worth more, because
+# a sector only falls when many hit it together.
+#
+# The game's own endpoints, from EventHoldSectors.js:
+#   GET  screen=event_hold_sectors&ajax=poll               -> player, battle, votes
+#   POST ajaxaction=attack_sector / defend_sector  sector_id=<id>
+
+TOWER_GLORY = {1: 50, 2: 100, 3: 200}
+# The average a regiment moves a sector's defence (1-4).
+TOWER_HIT = 2.5
+
+
+def _tower_read_page(wrapper, village_id, screen):
+    """When the event ends and what each sector quality pays."""
+    res = wrapper.get_url(f"game.php?village={village_id}&screen={screen}")
+    text = getattr(res, "text", "") if res is not None else ""
+    if not text:
+        return None
+    glory = dict(TOWER_GLORY)
+    found = re.search(r'"amount_for_sector_quality":(\{[^}]*\})', text)
+    if found:
+        try:
+            glory = {int(k): int(v) for k, v in json.loads(found.group(1)).items()}
+        except ValueError:
+            pass
+    ends = re.search(r'eindigt op ([^<]{0,40}?\d{1,2}:\d{2})|ends on ([^<]{0,40}?\d{1,2}:\d{2})', text)
+    ends_text = (ends.group(1) or ends.group(2)) if ends else ""
+    me = _RE_PLAYER.search(text)
+    return {
+        "ends_text": ends_text or "event running",
+        "ends_ts": _parse_ends(ends_text),
+        "glory": {str(k): v for k, v in glory.items()},
+        "player_id": int(me.group(1)) if me else None,
+        "player_name": html_module.unescape(me.group(2)) if me else "",
+    }
+
+
+def _tower_poll(wrapper, village_id, screen):
+    """The battle as the event page polls it, shaped for run()."""
+    res = wrapper.get_url(f"game.php?village={village_id}&screen={screen}&ajax=poll",
+                          headers=_ajax_headers(wrapper))
+    if res is None:
+        return None
+    try:
+        data = (res.json() or {}).get("response") or None
+    except ValueError:
+        logger.debug("Tower poll did not answer with JSON")
+        return None
+    if not isinstance(data, dict):
+        return None
+    return _tower_shape(data)
+
+
+def _tower_shape(data, into=None):
+    """Fold a poll or an action's answer into one picture."""
+    out = into if into is not None else {}
+    player = data.get("player")
+    if isinstance(player, dict):
+        out["player"] = player
+        out["player_energies"] = player.get("energies") or {}
+        out["currency"] = player.get("currency_balance")
+    battle = (data.get("battle") or {})
+    battle = battle.get("battle") if isinstance(battle.get("battle"), dict) else battle
+    if isinstance(battle, dict) and battle.get("sectors"):
+        out["battle"] = battle
+    if isinstance(data.get("votes"), dict):
+        out["votes"] = data["votes"]
+    if data.get("time_end_cycle"):
+        out["cycle_end"] = int(data["time_end_cycle"])
+    if data.get("cycle_reward_multiplier"):
+        out["multiplier"] = data["cycle_reward_multiplier"]
+    return out
+
+
+def tower_team(poll):
+    """The team id of the reader's own group, or None."""
+    group = (poll.get("player") or {}).get("group_id")
+    for tid, team in ((poll.get("battle") or {}).get("teams") or {}).items():
+        if team.get("player_group_id") == group:
+            return str(tid)
+    return None
+
+
+def tower_options(poll, glory=None):
+    """Every sector with what a regiment there is worth, best first.
+
+    worth = glory x hit / defence: the share of the way to the sector changing
+    hands that one regiment covers, times what the sector pays. Team votes add
+    up to doubling it. A sector of our own already at its maximum is worth
+    nothing - a defence cannot go higher.
+    """
+    glory = {int(k): int(v) for k, v in (glory or TOWER_GLORY).items()}
+    battle = poll.get("battle") or {}
+    mine = tower_team(poll)
+    sectors = battle.get("sectors") or {}
+    votes = {str(k): int((v or {}).get("number_votes") or 0)
+             for k, v in (poll.get("votes") or {}).items() if str(k) in sectors}
+    voted = sum(votes.values())
+    out = []
+    for sid, sec in sectors.items():
+        defence = int(sec.get("defense") or 0)
+        top = int(sec.get("max_defense") or 0)
+        pays = glory.get(int(sec.get("quality") or 1), 0)
+        own = mine is not None and str(sec.get("team_id")) == mine
+        action = "defend" if own else "attack"
+        worth = pays * TOWER_HIT / max(defence, TOWER_HIT)
+        if own and defence >= top:
+            worth = 0.0
+        share = votes.get(str(sid), 0) / float(voted) if voted and not own else 0.0
+        worth *= 1 + share
+        out.append({"sector": str(sid), "tile": sec.get("tile_id"), "action": action,
+                    "defense": defence, "max": top, "quality": sec.get("quality"),
+                    "glory": pays, "votes": votes.get(str(sid), 0),
+                    "team": str(sec.get("team_id") or ""), "worth": round(worth, 2)})
+    return sorted(out, key=lambda o: -o["worth"])
+
+
+def _tower_play(wrapper, village_id, screen, state, poll, settings=None):
+    """Send every regiment there is, each to the best sector right then."""
+    energy, _top = energy_now(poll.get("player_energies"), "regiment")
+    done = []
+    while int(energy) >= 1 and len(done) < MAX_ACTIONS_PER_CYCLE:
+        options = tower_options(poll, state.get("glory"))
+        if not options or options[0]["worth"] <= 0:
+            break
+        pick = options[0]
+        result = wrapper.get_api_action(
+            village_id=village_id, action="%s_sector" % pick["action"],
+            params={"screen": screen}, data={"sector_id": pick["sector"]})
+        response = (result or {}).get("response") if isinstance(result, dict) else None
+        if not isinstance(response, dict) or response.get("error"):
+            logger.warning("Tower: %s on sector %s did not go through: %s",
+                           pick["action"], pick["sector"], str(result)[:200])
+            break
+        before = pick["defense"]
+        _tower_shape(response, poll)
+        after = int((((poll.get("battle") or {}).get("sectors") or {})
+                     .get(pick["sector"]) or {}).get("defense") or 0)
+        taken = pick["action"] == "attack" and str(
+            (((poll.get("battle") or {}).get("sectors") or {}).get(pick["sector"]) or {})
+            .get("team_id")) == tower_team(poll)
+        done.append({"ts": int(time.time()), "action": pick["action"],
+                     "sector": pick["sector"], "tile": pick["tile"],
+                     "quality": pick["quality"], "before": before, "after": after,
+                     "taken": taken, "worth": pick["worth"]})
+        logger.info("Tower: %s sector %s (tile %s, %d glory): defence %d -> %d%s",
+                    pick["action"], pick["sector"], pick["tile"], pick["glory"],
+                    before, after, " - TAKEN" if taken else "")
+        if response.get("player"):
+            energy, _top = energy_now(poll.get("player_energies"), "regiment")
+        else:
+            energy -= 1
+    return done
+
+
+def _tower_snapshot(state, poll, settings=None):
+    battle = poll.get("battle") or {}
+    mine = tower_team(poll)
+    teams = {str(k): (v.get("faction") or {}).get("name") or str(k)
+             for k, v in (battle.get("teams") or {}).items()}
+    return {
+        "tower": {
+            "team": teams.get(mine or "", ""),
+            "teams": teams,
+            "cycle_end": poll.get("cycle_end"),
+            "multiplier": poll.get("multiplier"),
+            "sectors": tower_options(poll, state.get("glory")),
+            "att": battle.get("att_ranking") or [],
+            "def": battle.get("def_ranking") or [],
+        },
+    }
+
+
+def _tower_record(state, actions):
+    totals = state.setdefault("totals", {"actions": 0, "attacks": 0, "defends": 0, "taken": 0})
+    for a in actions:
+        totals["actions"] = totals.get("actions", 0) + 1
+        key = "attacks" if a["action"] == "attack" else "defends"
+        totals[key] = totals.get(key, 0) + 1
+        if a.get("taken"):
+            totals["taken"] = totals.get("taken", 0) + 1
+    if actions:
+        state["log"] = (actions + state.get("log", []))[:MAX_LOG]
+
+
 DRIVERS = {
     "event_horse_race": {
         "label": "Horse race",
@@ -1236,6 +1436,17 @@ DRIVERS = {
         "record": _gift_record,
         "static_key": "gift_read",
         "currency": "",
+    },
+    "event_hold_sectors": {
+        "label": "Tower battle",
+        "energy_key": "regiment",
+        "read": _tower_read_page,
+        "poll": _tower_poll,
+        "play": _tower_play,
+        "snapshot": _tower_snapshot,
+        "record": _tower_record,
+        "static_key": "glory",
+        "currency": "glory",
     },
     "event_crafting": {
         "label": "The anvil",
