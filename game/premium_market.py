@@ -102,6 +102,10 @@ DEFAULTS = {
     # A resource at or above this percent of the warehouse is sold down by ten
     # points whatever the Koers - it would otherwise overflow (0 = off).
     "sell_overflow_pct": 0,
+    # A resource at or above this percent of the warehouse already sells at the
+    # market's usual price (the 24-hour median, or the stop rate without
+    # history) instead of waiting for a cheap moment (0 = off).
+    "sell_full_pct": 0,
     "sell_start_pct": 20,
     "sell_stop_pct": 10,
     # Buying: only at the extremes, when a point buys at least buy_min_rate of
@@ -143,6 +147,8 @@ def settings(config):
     conf["sell_balanced"] = bool(conf["sell_balanced"])
     overflow = int(_num(conf["sell_overflow_pct"], 0))
     conf["sell_overflow_pct"] = min(100, max(20, overflow)) if overflow > 0 else 0
+    full = int(_num(conf["sell_full_pct"], 0))
+    conf["sell_full_pct"] = min(100, max(20, full)) if full > 0 else 0
     conf["sell_start_pct"] = min(90, max(0, int(_num(conf["sell_start_pct"], 20))))
     conf["sell_stop_pct"] = min(conf["sell_start_pct"],
                                 max(0, int(_num(conf["sell_stop_pct"], 10))))
@@ -325,13 +331,19 @@ def _overflowing(village, res, pct):
     return storage > 0 and have * 100 >= storage * pct
 
 
-def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
+def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None,
+                  notes=None):
     """plan_sales with sell_balanced: a merchant load (1000) at a time, each to
     the resource that is cheapest right then on the simulated market, among
     those whose Koers is at or below the start (or already selling and still
     under the stop), above the keep share, not short, and not below the
     smallest of the village's other two. The loads are then summed per village
-    and resource and sized to whole points, like plan_sales."""
+    and resource and sized to whole points, like plan_sales.
+
+    A resource filling sell_full_pct of its warehouse sells at the usual price
+    already; one filling sell_overflow_pct sells at any price down to ten points
+    under that. `notes`, a dict, gets why each resource of each village was not
+    sold on the first load."""
     remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
     consts = snap.get("constants") or {}
     sell_tax = (snap.get("tax") or {}).get("sell", 0)
@@ -339,6 +351,11 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
     stock = dict(snap["stock"])
     loads = {}
     opened = set()
+    dumping = set()
+    ceiling = {}
+    usual = conf.get("usual") or {}
+    full_pct = conf.get("sell_full_pct") or 0
+    overflow_pct = conf.get("sell_overflow_pct") or 0
     donors = sorted((villages or {}).items(),
                     key=lambda kv: -sum(int(v or 0) for v in ((kv[1].get("resources") or {}).values())))
     for vid, v in donors:
@@ -350,35 +367,60 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
         free = int(free) if free is not None else 1000
         short = short_resources(have, margin_pct) if conf["skip_short"] else set()
         points_so_far = 0.0
+        first = True
+        if free <= 0 and notes is not None:
+            notes[str(vid)] = {r: "no free merchants" for r in RESOURCES}
         while free > 0 and points_so_far < remaining:
             best = None
+            why = {}
             for r in RESOURCES:
                 cap = snap["capacity"][r]
-                if r in short or stock[r] + 1000 > cap:
+                if r in short:
+                    why[r] = "short next to the other two"
+                    continue
+                if stock[r] + 1000 > cap:
+                    why[r] = "exchange full"
                     continue
                 if have[r] - 1000 < storage * conf["keep_pct"] // 100:
+                    why[r] = "at the keep share"
                     continue
-                # Not further below the smallest of the other two than a few
-                # loads: with an even mix that still lets the cheapest go first
-                # and then rotates, instead of selling nothing at all.
                 # Each load goes to the cheapest resource right then, so the
                 # price itself rotates the sale; a resource may still not drop
                 # more than a quarter of the warehouse below the smallest of
                 # the other two, which keeps the mix usable for recruiting.
                 slack = max(3000, storage * BALANCE_SLACK_PCT // 100)
                 if have[r] - 1000 < min(have[o] for o in RESOURCES if o != r) - slack:
+                    why[r] = "too far below the other two"
                     continue
                 k = koers(stock[r], cap, consts, buy_tax) or 10 ** 9
                 start = conf["max_rate"].get(r) or 0
                 stop = conf["stop_rate"].get(r) or start
-                if not start or k > (stop if r in opened else start):
+                normal = start and k <= (stop if r in opened else start)
+                ok = normal
+                if not ok and storage and full_pct and have[r] * 100 >= storage * full_pct:
+                    # Filling up: the usual price is good enough.
+                    ok = k <= max(stop, usual.get(r) or stop)
+                if not ok and storage and overflow_pct \
+                        and (have[r] - 1000) * 100 >= storage * (overflow_pct - 10):
+                    ok = (have[r] * 100 >= storage * overflow_pct) or (vid, r) in dumping
+                if not ok:
+                    why[r] = "price %d above %d" % (k, start)
                     continue
                 if best is None or k < best[0]:
-                    best = (k, r)
+                    best = (k, r, normal)
+            if first and notes is not None:
+                notes[str(vid)] = why
+            first = False
             if best is None:
                 break
             r = best[1]
-            opened.add(r)
+            key = (str(vid), r)
+            ceiling[key] = 0 if key in ceiling and ceiling[key] == 0 else max(ceiling.get(key, 0), best[0])
+            if best[2]:
+                opened.add(r)
+            elif overflow_pct and have[r] * 100 >= storage * overflow_pct:
+                dumping.add((vid, r))
+                ceiling[key] = 0  # any price
             points_so_far += points_for(stock[r], snap["capacity"][r], consts, sell_tax, 1000)
             stock[r] += 1000
             have[r] -= 1000
@@ -398,15 +440,17 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
             ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
         if ask is None:
             continue
+        normal = conf["stop_rate"].get(r) or conf["max_rate"].get(r) or 0
+        top = ceiling.get((vid, r), normal)
         sales.append({"village": vid, "res": r, "amount": ask, "points": points, "budget": amount,
-                      "limit": conf["stop_rate"].get(r) or conf["max_rate"].get(r)})
+                      "limit": 10 ** 6 if top == 0 else max(normal, top)})
         stock[r] += ask
         if len(sales) >= MAX_SALES_PER_READ:
             break
     return sales
 
 
-def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None):
+def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=None, notes=None):
     """What to sell against this reading: [{village, res, amount, points}].
 
     Cheapest resource first (fewest resources per point). A resource is only
@@ -417,7 +461,7 @@ def plan_sales(snap, conf, villages, sold_today=0, margin_pct=20, read_village=N
     every planned sale, so the next one is priced on the market it leaves.
     """
     if conf.get("sell_balanced"):
-        return plan_balanced(snap, conf, villages, sold_today, margin_pct, read_village)
+        return plan_balanced(snap, conf, villages, sold_today, margin_pct, read_village, notes)
     remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
     consts = snap.get("constants") or {}
     sell_tax = (snap.get("tax") or {}).get("sell", 0)
@@ -722,8 +766,19 @@ def sell(wrapper, snap, conf, config, state, now):
             daily.pop(day, None)
     margin = int(((config or {}).get("balancer") or {}).get("ratio_margin_pct", 20) or 20)
     conf = selling_rates(conf, load_history(), now)
+    notes = {}
     plan = plan_sales(snap, conf, _managed_villages(), daily.get(today, 0), margin,
-                      read_village=state.get("read_village"))
+                      read_village=state.get("read_village"), notes=notes)
+    if not plan:
+        # Say why a cheap enough Koers sold nothing; a price that is simply
+        # too high is the normal case and stays quiet.
+        cheap = {r for r in RESOURCES if conf["max_rate"].get(r)
+                 and (snap["koers"].get(r) or 10 ** 9) <= conf["max_rate"][r]}
+        odd = ["%s %s %d: %s" % (vid, r, snap["koers"][r], why)
+               for vid, per in sorted(notes.items())
+               for r, why in sorted(per.items()) if r in cheap and not why.startswith("price")]
+        if odd:
+            logger.info("Premium: nothing sold - %s", "; ".join(odd))
     sales = state.setdefault("sales", [])
     for index, sale in enumerate(plan):
         if index:

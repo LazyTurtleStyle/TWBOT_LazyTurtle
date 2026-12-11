@@ -304,6 +304,9 @@
 					Spread each sale over the resources (per merchant, cheapest first, never below the smallest of the other two)</label></div>
 				<div class="row-line"><label><input type="checkbox" data-pm="sell_surplus_only" {{ 'checked' if pm.conf.sell_surplus_only }}>
 					Sell only what is above the village's average of its three resources</label></div>
+				<div class="row-line">Sell a resource at the usual price (the median) once it fills
+					<input type="number" min="0" max="100" data-pm="sell_full_pct" value="{{ pm.conf.sell_full_pct }}">% of the warehouse
+					<span class="text-muted">(0 = off)</span></div>
 				<div class="row-line">Sell a resource at any price once it fills
 					<input type="number" min="0" max="100" data-pm="sell_overflow_pct" value="{{ pm.conf.sell_overflow_pct }}">% of the warehouse, down to ten points under that
 					<span class="text-muted">(0 = off)</span></div>

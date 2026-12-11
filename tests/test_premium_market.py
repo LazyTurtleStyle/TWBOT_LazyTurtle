@@ -333,6 +333,55 @@ def test_check_now_makes_the_watcher_read_at_once():
     assert pm.watch(w, "1", on, now=1001) is None and w.reads == 1
 
 
+def balanced(**kw):
+    c = conf(sell_balanced=True, keep_pct=10, max_pp_per_day=500,
+             max_rate={"wood": 200, "stone": 200, "iron": 200}, **kw)
+    c["usual"] = {"wood": 280, "stone": 280, "iron": 250}
+    return c
+
+
+def test_balanced_waits_for_a_cheap_moment_when_not_full():
+    snap = pm.snapshot(DATA)  # Koers 273 / 273 / 243, all above the 200 start
+    assert pm.plan_balanced(snap, balanced(), {"a": village(60000, 60000, 80000)}) == []
+
+
+def test_balanced_sells_a_filling_resource_at_the_usual_price():
+    snap = pm.snapshot(DATA)
+    sales = pm.plan_balanced(snap, balanced(sell_full_pct=75),
+                             {"a": village(60000, 60000, 80000)})
+    assert [s["res"] for s in sales] == ["iron"]
+    # Only while it fills the warehouse that far, and the quote may cost up to
+    # the usual price instead of the cheap-moment start.
+    assert sales[0]["budget"] <= 6000
+    assert sales[0]["limit"] >= 243
+    # Wood and clay fill only 60%, so they still wait for a cheap moment.
+    assert pm.plan_balanced(snap, balanced(sell_full_pct=85),
+                            {"a": village(60000, 60000, 80000)}) == []
+
+
+def test_balanced_honours_the_overflow_share_at_any_price():
+    snap = pm.snapshot(DATA)
+    c = balanced(sell_overflow_pct=90)
+    c["usual"] = {"wood": 100, "stone": 100, "iron": 100}
+    sales = pm.plan_balanced(snap, c, {"a": village(60000, 60000, 95000)})
+    assert [s["res"] for s in sales] == ["iron"]
+    assert 5000 <= sales[0]["budget"] <= 16000  # down to about 80%
+    assert sales[0]["limit"] >= 10 ** 6
+
+
+def test_balanced_notes_why_nothing_sold():
+    snap = pm.snapshot(dict(DATA, merchants=0))
+    notes = {}
+    c = balanced()
+    c["max_rate"] = {"wood": 300, "stone": 300, "iron": 300}
+    assert pm.plan_balanced(snap, c, {"a": village(60000, 60000, 60000)},
+                            read_village="a", notes=notes) == []
+    assert notes["a"]["iron"] == "no free merchants"
+    notes = {}
+    pm.plan_balanced(snap, c, {"a": village(60000, 60000, 20000)}, notes=notes)
+    assert notes["a"]["iron"] == "short next to the other two"
+
+
 if __name__ == "__main__":
     tests = [(n, f) for n, f in sorted(globals().items())
              if n.startswith("test_") and callable(f)]
