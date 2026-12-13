@@ -61,7 +61,7 @@ HISTORY_MAX_ROWS = 2500
 # A reading sells from at most this many villages, so a wide window never turns
 # into a burst of requests.
 MAX_SALES_PER_READ = 4
-SALES_KEPT = 200
+SALES_KEPT = 2000
 # Balanced selling: how far (percent of the warehouse) one resource may be
 # sold below the smallest of the other two
 BALANCE_SLACK_PCT = 25
