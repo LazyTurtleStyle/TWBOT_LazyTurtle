@@ -1,0 +1,62 @@
+[
+  {
+    "building": "barracks",
+    "level": 1,
+    "build": {
+      "barracks": {
+        "spear": 1500
+      }
+    },
+    "farm": [
+      {
+        "spear": 25
+      }
+    ]
+  },
+  {
+    "building": "barracks",
+    "level": 5,
+    "upgrades": {
+      "sword": 1
+    },
+    "in_order": [
+      "barracks"
+    ],
+    "build": {
+      "barracks": {
+        "spear": 1500,
+        "sword": 1000
+      }
+    },
+    "farm": [
+      {
+        "spear": 50
+      }
+    ]
+  },
+  {
+    "building": "stable",
+    "level": 10,
+    "upgrades": {
+      "spear": 3,
+      "sword": 3,
+      "heavy": 1,
+      "spy": 1
+    },
+    "build": {
+      "barracks": {
+        "spear": 3000,
+        "sword": 2500
+      },
+      "stable": {
+        "heavy": 400,
+        "spy": 50
+      }
+    },
+    "farm": [
+      {
+        "spear": 50
+      }
+    ]
+  }
+]
