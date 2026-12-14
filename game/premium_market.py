@@ -787,6 +787,20 @@ def _managed_villages():
     return out
 
 
+def sellers(villages, config):
+    """The villages that may sell: not one the balancer is boosting.
+
+    A village under the balancer's receiver_max_points is being fed by the
+    others; selling its stock on the exchange would undo exactly that.
+    """
+    bal = (config or {}).get("balancer") or {}
+    if not (bal.get("enabled") and bal.get("boost_small", True)):
+        return villages
+    small = int(bal.get("receiver_max_points") or 0)
+    return {vid: v for vid, v in (villages or {}).items()
+            if int(((v.get("public") or {}).get("points")) or 0) > small}
+
+
 def sell(wrapper, snap, conf, config, state, now):
     """Sell into this reading if the settings allow; records every sale."""
     daily = state.setdefault("daily", {})
@@ -797,7 +811,7 @@ def sell(wrapper, snap, conf, config, state, now):
     margin = int(((config or {}).get("balancer") or {}).get("ratio_margin_pct", 20) or 20)
     conf = selling_rates(conf, load_history(), now)
     notes = {}
-    plan = plan_sales(snap, conf, _managed_villages(), daily.get(today, 0), margin,
+    plan = plan_sales(snap, conf, sellers(_managed_villages(), config), daily.get(today, 0), margin,
                       read_village=state.get("read_village"), notes=notes)
     if not plan:
         # Say why a cheap enough Koers sold nothing; a price that is simply

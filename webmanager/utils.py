@@ -6091,7 +6091,8 @@ class PremiumOverview:
             managed = {k: v for k, v in managed.items() if isinstance(v, dict)}
             margin = int(((config.get("balancer") or {}).get("ratio_margin_pct", 20)) or 20)
             live = premiummodule.selling_rates(conf, history, now)
-            for sale in premiummodule.plan_sales(snap, live, managed, sold_today, margin,
+            for sale in premiummodule.plan_sales(snap, live, premiummodule.sellers(managed, config),
+                                                 sold_today, margin,
                                                  read_village=state.get("read_village")):
                 preview.append(dict(sale, name=(managed.get(sale["village"]) or {}).get("name")
                                     or sale["village"],

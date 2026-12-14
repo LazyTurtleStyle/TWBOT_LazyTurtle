@@ -354,6 +354,15 @@ def test_a_fresh_quote_past_the_budget_is_asked_again_smaller():
     assert begins[0] == 2500 and begins[1] < 2550
 
 
+def test_a_village_the_balancer_boosts_does_not_sell():
+    big = dict(village(60000, 60000, 60000), public={"points": 3655})
+    small = dict(village(900, 900, 900, storage=2810), public={"points": 125})
+    both = {"1": big, "2": small}
+    on = {"balancer": {"enabled": True, "boost_small": True, "receiver_max_points": 2000}}
+    assert set(pm.sellers(both, on)) == {"1"}
+    assert set(pm.sellers(both, {"balancer": {"enabled": False}})) == {"1", "2"}
+
+
 def test_check_now_makes_the_watcher_read_at_once():
     store = {"state": {"next_read": 10 ** 10}}
     pm.load_state = lambda: dict(store.get("state") or {})
