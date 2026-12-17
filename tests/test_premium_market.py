@@ -361,6 +361,7 @@ def test_a_village_the_balancer_boosts_does_not_sell():
     on = {"balancer": {"enabled": True, "boost_small": True, "receiver_max_points": 2000}}
     assert set(pm.sellers(both, on)) == {"1"}
     assert set(pm.sellers(both, {"balancer": {"enabled": False}})) == {"1", "2"}
+    assert set(pm.sellers(both, {"villages": {"2": {"premium_sell": False}}})) == {"1"}
 
 
 def test_check_now_makes_the_watcher_read_at_once():

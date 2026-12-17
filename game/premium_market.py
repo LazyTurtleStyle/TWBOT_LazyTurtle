@@ -791,13 +791,17 @@ def sellers(villages, config):
     """The villages that may sell: not one the balancer is boosting.
 
     A village under the balancer's receiver_max_points is being fed by the
-    others; selling its stock on the exchange would undo exactly that.
+    others; selling its stock on the exchange would undo exactly that. A
+    village whose own settings say `premium_sell: false` never sells either.
     """
+    own = (config or {}).get("villages") or {}
+    villages = {vid: v for vid, v in (villages or {}).items()
+                if (own.get(str(vid)) or {}).get("premium_sell", True) is not False}
     bal = (config or {}).get("balancer") or {}
     if not (bal.get("enabled") and bal.get("boost_small", True)):
         return villages
     small = int(bal.get("receiver_max_points") or 0)
-    return {vid: v for vid, v in (villages or {}).items()
+    return {vid: v for vid, v in villages.items()
             if int(((v.get("public") or {}).get("points")) or 0) > small}
 
 
