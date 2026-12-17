@@ -192,6 +192,7 @@ help_file = {
     'village.additional_farms': 'List of villages to include in the farming process (does not require find_player_owned to be active)',
     'village.prioritize_building': 'Do not recruit if the builder does not have enough resources',
     'village.prioritize_snob': 'Do not recruit if the snob does not have enough resources',
+    'village.premium_sell': 'Let the premium exchange watcher sell this village\'s resources (Market tab, Premium). Turn it off for a village that needs all it produces, such as a young or freshly taken one.',
     'village.trade_for_premium': 'Trade this village\'s left-over resources for premium points (also requires the account-wide switch on the Market tab to be on).',
     'village.gather_enabled': 'Uses left-over units to gather additional resources if the option is enabled on the world',
     'village.gather_selection': 'The gather operation to preform (they have to be unlocked first)',
@@ -378,7 +379,7 @@ config_groups = {
     'market': [
         ('Trading', ['auto_trade', 'auto_remove', 'max_trade_duration', 'trades_per_hour', 'max_trade_amount', 'trade_max_per_hour', 'trade_round_to_1000']),
         ('Uneven ratios', ['trade_multiplier', 'trade_multiplier_value']),
-        ('Premium', ['trade_for_premium']),
+        ('Premium', ['trade_for_premium', 'premium_sell']),
     ],
     'premium': [
         ('Watching', ['track_market', 'track_min_minutes', 'track_max_minutes']),
@@ -408,7 +409,7 @@ config_groups = {
                               'support_others_factor', 'support_others_max_villages',
                               'request_support_on_attack']),
         ('Flags', ['flag_type']),
-        ('Premium', ['trade_for_premium']),
+        ('Premium', ['trade_for_premium', 'premium_sell']),
     ],
     'defence': [
         ('Dodge (alpha)', ['dodge', 'dodge_trigger', 'dodge_leave_before_seconds',

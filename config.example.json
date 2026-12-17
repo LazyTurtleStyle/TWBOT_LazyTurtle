@@ -124,6 +124,7 @@
     "prioritize_building": false,
     "prioritize_snob": false,
     "trade_for_premium": false,
+    "premium_sell": true,
     "gather_enabled": false,
     "gather_selection": 1,
     "advanced_gather": true,
