@@ -118,6 +118,32 @@ done
 # with "address already in use".
 pkill -f "server\.py $PORT" 2>/dev/null && sleep 1
 
+# Refuse to start if something else already holds the panel port. The panel
+# would die with "Address already in use" inside its tmux pane, the pane would
+# close, and the bots would run with no dashboard and no visible error. On
+# macOS, port 5000 is often taken by ControlCenter (AirPlay Receiver).
+if ! "$PY" -c '
+import socket, sys
+s = socket.socket()
+s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+try:
+    s.bind((sys.argv[1], int(sys.argv[2])))
+except OSError:
+    sys.exit(1)
+' "$HOST" "$PORT"; then
+    echo "Port $PORT is already in use, so the web panel cannot start on it."
+    holder="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 {print $1" (pid "$2")"}')"
+    [ -n "$holder" ] && echo "It is held by: $holder"
+    if [ "$PORT" = "5000" ] && [ "${holder%% *}" = "ControlCe" ]; then
+        echo "On macOS, turn off 'AirPlay Receiver' in System Settings > General > AirDrop & Handoff,"
+        echo "or pick another port:"
+    else
+        echo "Stop that program, or pick another port:"
+    fi
+    echo "  PORT=5001 ./start.sh ${WORLDS[*]}"
+    exit 1
+fi
+
 # Preferred layout: everything in one tmux session, one pane per process, so you
 # can watch the bots and detach with Ctrl-B D while they keep running.
 if command -v tmux >/dev/null 2>&1; then
