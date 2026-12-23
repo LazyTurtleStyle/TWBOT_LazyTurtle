@@ -13,6 +13,7 @@ import time
 
 import psutil
 
+from core.filemanager import FileManager
 from core.instance_lock import InstanceLock
 from game import attack_scheduler, attack_plan
 from game.events import ANVIL_PROFILES
@@ -265,8 +266,8 @@ class DataReader:
 
         cache_dir = os.path.join(world_dir, "cache")
         os.makedirs(cache_dir, exist_ok=True)
-        with open(config_path, "w") as f:
-            json.dump(template, f, indent=2, sort_keys=False)
+        # In one go: a bot waiting for its first world reads it when it appears.
+        FileManager.save_json_file_atomic(template, config_path)
 
         cookies = DataReader.parse_cookie_string(cookie)
         if cookies:
@@ -2349,9 +2350,8 @@ class DataReader:
             value = json.loads(value)
         except:
             pass
-        config_file_path = DataReader.data_path("config.json")
-        with open(config_file_path, 'r') as config_file:
-            template = json.load(config_file, object_pairs_hook=collections.OrderedDict)
+
+        def change(template):
             if "." in parameter:
                 # Dotted path of any depth, so a setting that lives in a nested
                 # block (farms.mass_scavenge.enabled) can be saved the same way
@@ -2368,26 +2368,32 @@ class DataReader:
                 node[path[-1]] = value
             else:
                 template[parameter] = value
-            with open(config_file_path, 'w') as newcf:
-                json.dump(template, newcf, indent=2, sort_keys=False)
-                print("Deployed new configuration file")
-                return True
+
+        DataReader._config_update(change)
+        print("Deployed new configuration file")
+        return True
+
+    @staticmethod
+    def _config_update(change):
+        """Change the active world's config.json, which the bot writes as well."""
+        return FileManager.update_json_file(
+            DataReader.data_path("config.json"), change)
 
     @staticmethod
     def village_config_set(village_id, parameter, value):
-        config_file_path = DataReader.data_path("config.json")
-        with open(config_file_path, 'r') as config_file:
-            template = json.load(config_file, object_pairs_hook=collections.OrderedDict)
-            if village_id not in template['villages']:
-                return False
-            try:
-                template['villages'][str(village_id)][parameter] = json.loads(value)
-            except json.decoder.JSONDecodeError:
+        try:
+            value = json.loads(value)
+        except json.decoder.JSONDecodeError:
+            pass
+
+        def change(template):
+            if village_id in template['villages']:
                 template['villages'][str(village_id)][parameter] = value
-            with open(config_file_path, 'w') as newcf:
-                json.dump(template, newcf, indent=2, sort_keys=False)
-                print("Deployed new configuration file")
-                return True
+
+        if village_id not in DataReader._config_update(change)['villages']:
+            return False
+        print("Deployed new configuration file")
+        return True
 
     @staticmethod
     def incoming_tag_set(command_id, tag):
@@ -2961,24 +2967,23 @@ class DataReader:
         defaults so a village can be reset to the template behaviour in one click.
         Returns the number of villages updated, or False if there is no template.
         """
-        config_file_path = DataReader.data_path("config.json")
-        with open(config_file_path, 'r') as config_file:
-            template = json.load(config_file, object_pairs_hook=collections.OrderedDict)
-        defaults = template.get("village_template", {})
-        if not defaults:
+        applied = []
+
+        def change(template):
+            defaults = template.get("village_template", {})
+            villages = template.get("villages", {})
+            targets = [str(village_id)] if village_id is not None else list(villages.keys())
+            for vid in targets:
+                if not defaults or vid not in villages:
+                    continue
+                for key, value in defaults.items():
+                    villages[vid][key] = value
+                applied.append(vid)
+
+        template = DataReader._config_update(change)
+        if not template.get("village_template", {}):
             return False
-        villages = template.get("villages", {})
-        targets = [str(village_id)] if village_id is not None else list(villages.keys())
-        applied = 0
-        for vid in targets:
-            if vid not in villages:
-                continue
-            for key, value in defaults.items():
-                villages[vid][key] = value
-            applied += 1
-        with open(config_file_path, 'w') as newcf:
-            json.dump(template, newcf, indent=2, sort_keys=False)
-        return applied
+        return len(applied)
 
     @staticmethod
     def apply_opening_strategy(village_id):
@@ -2997,17 +3002,13 @@ class DataReader:
             "scavenge_unlock_enabled": True,
             "farm_priority_pop_pct": 80,
         }
-        config_file_path = DataReader.data_path("config.json")
-        with open(config_file_path, 'r') as config_file:
-            template = json.load(config_file, object_pairs_hook=collections.OrderedDict)
-        villages = template.get("villages", {})
         vid = str(village_id)
-        if vid not in villages:
-            return False
-        villages[vid].update(preset)
-        with open(config_file_path, 'w') as newcf:
-            json.dump(template, newcf, indent=2, sort_keys=False)
-        return True
+
+        def change(template):
+            if vid in template.get("villages", {}):
+                template["villages"][vid].update(preset)
+
+        return vid in DataReader._config_update(change).get("villages", {})
 
     @staticmethod
     def broadcast_village_set(parameter, value):
@@ -3019,15 +3020,14 @@ class DataReader:
             value = json.loads(value)
         except (ValueError, TypeError):
             pass
-        config_file_path = DataReader.data_path("config.json")
-        with open(config_file_path, 'r') as config_file:
-            template = json.load(config_file, object_pairs_hook=collections.OrderedDict)
-        for vid in template.get("villages", {}):
-            template["villages"][vid][parameter] = value
-        if "village_template" in template:
-            template["village_template"][parameter] = value
-        with open(config_file_path, 'w') as newcf:
-            json.dump(template, newcf, indent=2, sort_keys=False)
+
+        def change(template):
+            for vid in template.get("villages", {}):
+                template["villages"][vid][parameter] = value
+            if "village_template" in template:
+                template["village_template"][parameter] = value
+
+        DataReader._config_update(change)
         return True
 
     @staticmethod

@@ -1,7 +1,13 @@
+import collections
+import contextlib
 import json
 import os
+import shutil
+import time
+import uuid
 
 from core.exceptions import InvalidJSONException, FileNotFoundException
+from core.file_lock import FileLock
 
 
 class FileManager:
@@ -159,11 +165,53 @@ class FileManager:
         loading cache/session.json while the main loop refreshes it) always sees
         either the old or the new file, never a half-written one.
         """
-        full_path = FileManager._resolve(path)
-        tmp_path = "%s.%d.tmp" % (full_path, os.getpid())
-        with open(tmp_path, "w") as file:
-            json.dump(data, file, indent=2, sort_keys=False, **kwargs)
-        os.replace(tmp_path, full_path)
+        # Through a symlink to the file itself, like writing in place would.
+        full_path = os.path.realpath(FileManager._resolve(path))
+        # Unique per save: threads of one process share the process id.
+        tmp_path = "%s.%s.tmp" % (full_path, uuid.uuid4().hex)
+        try:
+            with open(tmp_path, "w") as file:
+                json.dump(data, file, indent=2, sort_keys=False, **kwargs)
+            with contextlib.suppress(OSError):   # a new file has none to keep
+                shutil.copymode(full_path, tmp_path)
+            FileManager._replace(tmp_path, full_path)
+        except BaseException:
+            with contextlib.suppress(OSError):
+                os.remove(tmp_path)
+            raise
+
+    @staticmethod
+    def _replace(src_path, dest_path, tries=40):
+        """os.replace, tried again for a moment while the target is in use:
+        Windows refuses it as long as somebody has the file open."""
+        for left in range(tries - 1, -1, -1):
+            try:
+                os.replace(src_path, dest_path)
+                return
+            except PermissionError:
+                if not left:
+                    raise
+                time.sleep(0.05)
+
+    @staticmethod
+    def update_json_file(path, change):
+        """Change part of a JSON file that other processes change as well.
+
+        `change(data)` gets the file as it is right now and edits it in place,
+        under a lock every caller of this method shares. It should only touch
+        what it came to change, do nothing slow, and not call this method again
+        for the same file. Returns the data as it is afterwards.
+        """
+        with FileLock(FileManager._resolve(path) + ".lock"):
+            data = FileManager.load_json_file(
+                path, object_pairs_hook=collections.OrderedDict)
+            if data is None:
+                raise FileNotFoundException
+            before = json.dumps(data)
+            change(data)
+            if json.dumps(data) != before:
+                FileManager.save_json_file_atomic(data, path)
+        return data
 
     @staticmethod
     def copy_file(src_path, dest_path):

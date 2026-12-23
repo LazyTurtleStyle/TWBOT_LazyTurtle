@@ -4,6 +4,7 @@ __pycache__/
 *$py.class
 # Actual files to hide
 config.json
+config.json.lock
 cache/**
 config.bak
 # Per-world data dirs (config.json + cache/ per world, with secrets)

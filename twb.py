@@ -299,7 +299,7 @@ class TWB:
             template["server"]["server"] = sub_parts.lower()
             template["bot"]["user_agent"] = browser_ua
 
-            FileManager.save_json_file(template, "config.json")
+            FileManager.save_json_file_atomic(template, "config.json")
             print("Deployed new configuration file")
             return True
 
@@ -337,10 +337,14 @@ class TWB:
                 "Outdated config file found, merging (old copy saved as config.bak)\n"
                 "Remove config.example.json to disable this behavior"
             )
-            FileManager.copy_file("config.json", "config.bak")
 
-            config = self.merge_configs(config, template)
-            FileManager.save_json_file(config, "config.json")
+            def merge(current):
+                FileManager.copy_file("config.json", "config.bak")
+                merged = self.merge_configs(current, template)
+                current.clear()
+                current.update(merged)
+
+            config = FileManager.update_json_file("config.json", merge)
 
             print("Deployed new configuration file")
 
@@ -630,17 +634,19 @@ class TWB:
         Adds a new village and sets the default template data
         """
         original = self.config()
-        FileManager.copy_file("config.json", "config.bak")
 
         if not template and "village_template" not in original:
             print(f"Village entry {village_id} could not be added to the config file!")
             return
 
-        original["villages"][village_id] = template if template else original["village_template"]
+        def add(current):
+            FileManager.copy_file("config.json", "config.bak")
+            current["villages"].setdefault(
+                village_id, template if template else current["village_template"])
 
-        FileManager.save_json_file(original, "config.json")
+        config = FileManager.update_json_file("config.json", add)
         print("Deployed new configuration file")
-        return original
+        return config
 
     def village_is_lost(self, village_id):
         """True only when the game itself shows the village is no longer ours.
@@ -697,31 +703,39 @@ class TWB:
             if vid not in self.found_villages}
         lost = [vid for vid, count in list(self.missing_villages.items())
                 if count >= LOST_AFTER_OVERVIEWS and self.village_is_lost(vid)]
-        removed = 0
-        for vid in lost:
-            try:
-                self.keep_removed_village(vid, config["villages"][vid])
-            except Exception as exc:
-                logging.getLogger("twb").warning(
-                    "Village %s is lost, but its settings could not be stored "
-                    "in %s - not removing it: %s", vid, REMOVED_VILLAGES_FILE,
-                    str(exc) or type(exc).__name__)
-                continue
-            if not removed:
-                FileManager.copy_file("config.json", "config.bak")
-            removed += 1
+        if not lost:
+            return config
+        removed = []
+
+        def remove(current):
+            for vid in lost:
+                if vid not in current["villages"]:
+                    continue
+                try:
+                    self.keep_removed_village(vid, current["villages"][vid])
+                except Exception as exc:
+                    logging.getLogger("twb").warning(
+                        "Village %s is lost, but its settings could not be stored "
+                        "in %s - not removing it: %s", vid, REMOVED_VILLAGES_FILE,
+                        str(exc) or type(exc).__name__)
+                    continue
+                if not removed:
+                    FileManager.copy_file("config.json", "config.bak")
+                del current["villages"][vid]
+                removed.append(vid)
+
+        config = FileManager.update_json_file("config.json", remove)
+        for vid in removed:
             print("Village %s is no longer owned (conquered/nobled) - removing it" % vid)
             Notification.send(
                 "TWB: village %s was lost (conquered/nobled). Removing it from the bot." % vid,
                 category="village")
-            config["villages"].pop(vid, None)
             self.missing_villages.pop(vid, None)
             FileManager.remove_file("cache/managed/%s.json" % vid)
             # Drop it from the in-memory managed list so the run loop stops touching it.
             self.villages = [v for v in self.villages if str(v.village_id) != str(vid)]
         if removed:
-            FileManager.save_json_file(config, "config.json")
-            print("Deployed new configuration file (removed %d lost village(s))" % removed)
+            print("Deployed new configuration file (removed %d lost village(s))" % len(removed))
         return config
 
     @staticmethod
@@ -749,6 +763,18 @@ class TWB:
         check_and_set("quests_enabled", world_settings.quests, "Quests.setQuestData")
 
         return changed, config
+
+    def save_world_options(self, detected):
+        """Save the detected world options, only where none is set yet - the
+        user may have filled one in since the config was read."""
+        def fill(current):
+            world = current.setdefault("world", {})
+            for key, value in detected.items():
+                if world.get(key) is None:
+                    world[key] = value
+            self.merge_configs(current, current)
+
+        return FileManager.update_json_file("config.json", fill)
 
     @staticmethod
     def active_hours_bounds(config):
@@ -1613,8 +1639,7 @@ class TWB:
                 has_changed, new_cf = self.get_world_options(overview_page, config)
                 if has_changed:
                     print("Updated world options")
-                    config = self.merge_configs(config, new_cf)
-                    FileManager.save_json_file(config, "config.json")
+                    config = self.save_world_options(new_cf["world"])
                     print("Deployed new configuration file")
 
                 known_village_ids = [v.village_id for v in self.villages]
