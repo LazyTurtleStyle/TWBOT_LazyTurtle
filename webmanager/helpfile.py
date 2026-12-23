@@ -13,7 +13,7 @@ help_file = {
     'notifications.label': 'Optional tag put in front of every message, e.g. the world name. Only needed when several worlds post to the same chat - one chat per world is the tidier setup.',
     'notifications.captcha_reminder_hours': 'While a captcha stays unsolved, incoming attacks are not being detected. The bot says so once, at any hour, and then repeats it this often - but never outside the active hours, so there is no pile of reminders to wake up to. 0 turns the reminders off.',
     'notifications.notify_startup': 'Notify when the bot starts up ("TWB is starting up").',
-    'notifications.notify_crash': 'Notify when the bot crashes or gives up after repeated crashes.',
+    'notifications.notify_crash': 'Notify when the bot crashes or gives up after repeated crashes, and when a village fails three cycles in a row.',
     'notifications.notify_session': 'Notify when the session/cookie is logged out (bot idle, or incoming attacks not being detected) and when it recovers. Recommended to keep on.',
     'notifications.notify_captcha': 'Notify when a captcha / bot protection is hit (bot paused, and incoming attacks not being detected, until you solve it), remind while it stands, and say when it clears.',
     'notifications.notify_village': 'Notify about village/world changes: a village lost (conquered/nobled), an unreadable overview, or host-vs-server clock skew.',

@@ -136,6 +136,9 @@ ACTIVE_WORLD = None
 LOST_AFTER_OVERVIEWS = 3
 REMOVED_VILLAGES_FILE = "cache/removed_villages.json"
 
+# A village failing this many cycles in a row is worth a message.
+FAILING_ALERT_CYCLES = 3
+
 
 def signal_handler(sig, frame):
     print('Exiting...')
@@ -201,6 +204,8 @@ class TWB:
         self.found_villages = []
         # {village_id: number of complete overviews in a row it was not on}
         self.missing_villages = {}
+        # {village_id: number of its turns in a row that ended in an error}
+        self.failed_cycles = {}
         # {village_id: {unit: count}} held back for the armed noble jobs this
         # cycle, see noble_escort_reserve().
         self.troop_reserve = {}
@@ -649,6 +654,24 @@ class TWB:
         config = FileManager.update_json_file("config.json", add)
         print("Deployed new configuration file")
         return config
+
+    def report_failing_villages(self, errors):
+        """Send one message about the villages that now failed
+        FAILING_ALERT_CYCLES turns in a row - together, and once per streak.
+
+        `errors` is {village_id: reason} for this cycle. A village that was not
+        opened is not in it, and keeps the count it had.
+        """
+        for vid in errors:
+            self.failed_cycles[vid] = self.failed_cycles.get(vid, 0) + 1
+        telling = ["village %s (%s)" % (vid, reason[:200])
+                   for vid, reason in errors.items()
+                   if self.failed_cycles[vid] == FAILING_ALERT_CYCLES]
+        if telling:
+            Notification.send(
+                "TWB: failed %d cycles in a row and is being skipped: %s. The bot "
+                "keeps trying every cycle; the log has the details." % (
+                    FAILING_ALERT_CYCLES, ", ".join(telling)), category="crash")
 
     def village_is_lost(self, village_id):
         """True only when the game itself shows the village is no longer ours.
@@ -1759,6 +1782,7 @@ class TWB:
                 # to bookkeeping - which decides how soon the next pass is.
                 opened_for_work = False
                 refreshed = 0
+                errors = {}
                 if light_pass == "refresh":
                     # A visit is what reads the reports, once per cycle for the
                     # whole account. With no village visited nobody would.
@@ -1831,6 +1855,7 @@ class TWB:
                                 if village.def_man.allow_support_recv
                                 else False
                             )
+                        self.failed_cycles.pop(village.village_id, None)
                     except Exception as exc:
                         # One village that cannot be read or trips over
                         # something must not cost the others their turn. It is
@@ -1838,7 +1863,9 @@ class TWB:
                         logging.getLogger("twb").exception(
                             "Village %s failed this cycle: %s",
                             village.village_id, str(exc) or type(exc).__name__)
+                        errors[village.village_id] = str(exc) or type(exc).__name__
                     village_number += 1
+                self.report_failing_villages(errors)
 
                 if len(defense_states) and config["farms"]["farm"]:
                     for village in self.villages:
