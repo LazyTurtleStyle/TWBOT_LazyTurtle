@@ -219,8 +219,16 @@ class OverviewPage:
         self.header_info = self.soup.find("table", id="header_info")
         self.production_table = self.soup.find("table", id="production_table") or self.soup.find("table", id="combined_table")
         self.villages_data: Dict[str, Village] = {}
+        # Rows that belong to a village but could not be read. That village is
+        # still there, so its absence from villages_data proves nothing.
+        self.skipped_villages = 0
         self.parse_production_table()
         self.parse_header_info()
+
+    @property
+    def complete(self) -> bool:
+        """Whether a village missing from villages_data was really not listed."""
+        return bool(self.villages_data) and not self.skipped_villages
 
     def _text(self) -> str:
         """The page's html, empty when it did not load."""
@@ -235,8 +243,12 @@ class OverviewPage:
         unqualified request would then inherit that mode and parse zero villages,
         wrongly reporting every village as "not available". 'combined' always
         renders the parseable combined_table regardless of what the poller left.
+
+        page=-1 asks for every village at once: a larger account's overview is
+        cut into pages, and a village on page two is not a lost one.
         """
-        return self.wrapper.get_url("game.php?screen=overview_villages&mode=combined&group=0")
+        return self.wrapper.get_url(
+            "game.php?screen=overview_villages&mode=combined&group=0&page=-1")
 
     def parse_production_table(self):
         """Parse the production table to extract village data."""
@@ -246,6 +258,7 @@ class OverviewPage:
         for row in rows:
             if not row.find_all("td"):
                 continue
+            village_id = None
             try:
                 cells = row.find_all("td")
 
@@ -295,6 +308,7 @@ class OverviewPage:
                         numeric_run = []
 
                 if len(numeric_run) < 4:
+                    self.skipped_villages += 1
                     continue
 
                 wood = str(numeric_run[0][1])
@@ -319,6 +333,8 @@ class OverviewPage:
                 # Skip a single malformed row rather than abort the whole table,
                 # but log it: a markup change that breaks every row otherwise
                 # yields a silently empty village list.
+                if village_id is not None:
+                    self.skipped_villages += 1
                 logging.getLogger("twb").debug(
                     "Skipped an overview production row: %s", exc
                 )

@@ -130,6 +130,12 @@ if hasattr(sys.stdout, "reconfigure"):
 # Set by resolve_world_dir() before anything reads config or cache.
 ACTIVE_WORLD = None
 
+# A village has to be missing from this many complete overviews in a row before
+# its own page is asked whether it is lost, and where a removed village's
+# settings are kept.
+LOST_AFTER_OVERVIEWS = 3
+REMOVED_VILLAGES_FILE = "cache/removed_villages.json"
+
 
 def signal_handler(sig, frame):
     print('Exiting...')
@@ -191,6 +197,8 @@ class TWB:
         # (villages named 004+ instead of 001+).
         self.villages = []
         self.found_villages = []
+        # {village_id: number of complete overviews in a row it was not on}
+        self.missing_villages = {}
         # {village_id: {unit: count}} held back for the armed noble jobs this
         # cycle, see noble_escort_reserve().
         self.troop_reserve = {}
@@ -452,8 +460,10 @@ class TWB:
                     config = self.add_village(village_id=found_vid)
 
         # Forget villages that are no longer owned (conquered/nobled) so their
-        # stale state stops surfacing on the dashboard.
-        config = self.prune_lost_villages(config)
+        # stale state stops surfacing on the dashboard. Not from an overview with
+        # a row that could not be read: that village is missing, not lost.
+        if overview_page.complete:
+            config = self.prune_lost_villages(config)
 
         # Cache account-wide "op pad" (moving) troops so the dashboard can split
         # away troops into support (in other villages) vs in transit.
@@ -632,34 +642,86 @@ class TWB:
         print("Deployed new configuration file")
         return original
 
+    def village_is_lost(self, village_id):
+        """True only when the game itself shows the village is no longer ours.
+
+        Asked for a village of somebody else the game gives no error: it opens
+        one of the player's own villages instead. So a logged-in page for a
+        different village, one that is on the overview, is the proof. Anything
+        else - no answer, a login page, an unreadable one - proves nothing.
+        """
+        res = self.wrapper.get_url(
+            "game.php?village=%s&screen=overview" % village_id)
+        try:
+            shown = str(Extractor.game_state(res)["village"]["id"])
+        except (TypeError, KeyError, ValueError):
+            return False
+        if shown == str(village_id):
+            # Ours after all, so the overview is what is wrong: start over.
+            self.missing_villages.pop(village_id, None)
+            return False
+        return shown in self.found_villages
+
+    @staticmethod
+    def keep_removed_village(village_id, entry):
+        """Store a removed village's settings where nothing overwrites them.
+
+        config.bak is replaced by the next change to the config; this list only
+        grows, so a village that is retaken can get its old settings back.
+        """
+        kept = FileManager.load_json_file(REMOVED_VILLAGES_FILE) or []
+        kept.append({"village_id": str(village_id),
+                     "removed_at": int(time.time()), "config": entry})
+        FileManager.save_json_file_atomic(kept, REMOVED_VILLAGES_FILE)
+
     def prune_lost_villages(self, config):
         """Forget villages that are no longer owned (conquered / nobled).
 
-        Only runs when logged in with a non-empty found_villages list, so a
-        logged-out or failed overview can never wipe still-owned villages. For
-        each lost village it drops the config entry, deletes the cached state
-        (so the dashboard stops showing the village, its troops and resources)
-        and stops managing it. config.json is backed up to config.bak first.
+        Only called for a complete overview, and then only removes a village
+        that was missing from LOST_AFTER_OVERVIEWS of those in a row and whose
+        own page confirms it (village_is_lost). When in doubt it stays: a
+        village kept too long costs nothing, a wrongly removed one its settings.
+
+        For each lost village it drops the config entry (kept in
+        REMOVED_VILLAGES_FILE), deletes the cached state (so the dashboard stops
+        showing the village, its troops and resources) and stops managing it.
+        config.json is backed up to config.bak first.
         """
         if not self.found_villages:
             return config
-        lost = [vid for vid in list(config.get("villages", {}).keys())
-                if vid not in self.found_villages]
-        if not lost:
-            return config
-
-        FileManager.copy_file("config.json", "config.bak")
+        # Rebuilt from the villages missing right now, so one that is back on
+        # the overview starts counting from zero again.
+        self.missing_villages = {
+            vid: self.missing_villages.get(vid, 0) + 1
+            for vid in config.get("villages", {})
+            if vid not in self.found_villages}
+        lost = [vid for vid, count in list(self.missing_villages.items())
+                if count >= LOST_AFTER_OVERVIEWS and self.village_is_lost(vid)]
+        removed = 0
         for vid in lost:
+            try:
+                self.keep_removed_village(vid, config["villages"][vid])
+            except Exception as exc:
+                logging.getLogger("twb").warning(
+                    "Village %s is lost, but its settings could not be stored "
+                    "in %s - not removing it: %s", vid, REMOVED_VILLAGES_FILE,
+                    str(exc) or type(exc).__name__)
+                continue
+            if not removed:
+                FileManager.copy_file("config.json", "config.bak")
+            removed += 1
             print("Village %s is no longer owned (conquered/nobled) - removing it" % vid)
             Notification.send(
                 "TWB: village %s was lost (conquered/nobled). Removing it from the bot." % vid,
                 category="village")
             config["villages"].pop(vid, None)
+            self.missing_villages.pop(vid, None)
             FileManager.remove_file("cache/managed/%s.json" % vid)
             # Drop it from the in-memory managed list so the run loop stops touching it.
             self.villages = [v for v in self.villages if str(v.village_id) != str(vid)]
-        FileManager.save_json_file(config, "config.json")
-        print("Deployed new configuration file (removed %d lost village(s))" % len(lost))
+        if removed:
+            FileManager.save_json_file(config, "config.json")
+            print("Deployed new configuration file (removed %d lost village(s))" % removed)
         return config
 
     @staticmethod
