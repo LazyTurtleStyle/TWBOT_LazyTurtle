@@ -163,7 +163,8 @@
 
 	function set_config(parameter, value) {
 		return $.getJSON("/app/config/set?parameter=" + encodeURIComponent(parameter) +
-			"&value=" + encodeURIComponent(value));
+			"&value=" + encodeURIComponent(value))
+			.fail(function(xhr){ alert('Not saved: ' + ((xhr.responseJSON || {}).error || 'the panel refused the value')); });
 	}
 	function set_toggle_value(target, value) {
 		if (!value) { target.removeClass("btn-success").addClass("btn-danger").text("Disabled"); }
@@ -180,10 +181,8 @@
 	function saveAll() {
 		var keys = Object.keys(set_values);
 		if (!keys.length) return;
-		var done = 0;
-		keys.forEach(function(k){ set_config(k, set_values[k]).always(function(){
-			if (++done === keys.length) setTimeout(function(){ location.reload(); }, 400);
-		}); });
+		$.when.apply($, keys.map(function(k){ return set_config(k, set_values[k]); }))
+			.done(function(){ location.reload(); });
 	}
 
 	$(document).ready(function() {
@@ -196,7 +195,7 @@
 			var t = $(e.target); set_config(t.attr("data-type-option"), t.val());
 		});
 		$("[data-type=number]").change(function(e) {
-			var t = $(e.target); set_values[t.attr("data-type-option")] = parseInt(t.val()); markDirty();
+			var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); markDirty();
 		});
 		$("[data-type=text]").change(function(e) {
 			var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); markDirty();

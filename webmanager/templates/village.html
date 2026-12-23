@@ -177,7 +177,8 @@
 
 	var set_values = {};
 	function set_config(parameter, value) {
-		return $.getJSON("/app/config/set?village_id={{current_select}}&parameter=" + encodeURIComponent(parameter) + "&value=" + encodeURIComponent(value));
+		return $.getJSON("/app/config/set?village_id={{ (current_select or "")|urlencode }}&parameter=" + encodeURIComponent(parameter) + "&value=" + encodeURIComponent(value))
+			.fail(function(xhr){ alert('Not saved: ' + ((xhr.responseJSON || {}).error || 'the panel refused the value')); });
 	}
 	function set_toggle_value(target, value) {
 		if (!value) { target.removeClass("btn-success").addClass("btn-danger").text("Disabled"); }
@@ -189,11 +190,11 @@
 			set_config(t.attr("data-type-option"), next); set_toggle_value(t, next);
 		});
 		$("[data-type=select]").change(function(e) { var t = $(e.target); set_config(t.attr("data-type-option"), t.val()); });
-		$("[data-type=number]").change(function(e) { var t = $(e.target); set_values[t.attr("data-type-option")] = parseInt(t.val()); $('#save_config').removeClass('disabled'); });
+		$("[data-type=number]").change(function(e) { var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); $('#save_config').removeClass('disabled'); });
 		$("[data-type=text]").change(function(e) { var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); $('#save_config').removeClass('disabled'); });
 		$('#save_config').click(function() {
-			$.each(set_values, function(k, v) { set_config(k, v); });
-			setTimeout(function() { location.reload(); }, 500);
+			$.when.apply($, $.map(set_values, function(v, k) { return set_config(k, v); }))
+				.done(function() { location.reload(); });
 		});
 		$('[data-toggle="tooltip"]').tooltip();
 		$('#apply_default').click(function() {

@@ -63,7 +63,7 @@
 </div>
 
 <script>
-const MAP = {{ map | safe }};
+const MAP = {{ map | tojson }};
 </script>
 {% endblock %}
 
@@ -255,6 +255,7 @@ const MAP = {{ map | safe }};
 		if (e.key === 'Enter') goto_();
 	});
 
+	function esc(s) { return String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';'); }
 	// Your markings, listed the way the game lists them.
 	(function () {
 		const marks = (MAP.marks || {}), out = [];
@@ -267,7 +268,7 @@ const MAP = {{ map | safe }};
 		const el = document.getElementById('m_marks');
 		if (!out.length) { el.textContent = 'no in-game markings read yet'; return; }
 		el.innerHTML = 'your markings: ' + out.map(
-			m => '<i style="background:' + m[1] + '"></i>' + m[0]).join('&nbsp; ');
+			m => '<i style="background:' + esc(m[1]) + '"></i>' + esc(m[0])).join('&nbsp; ');
 	})();
 
 	window.addEventListener('resize', fit);

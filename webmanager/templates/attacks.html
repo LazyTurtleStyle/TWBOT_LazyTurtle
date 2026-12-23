@@ -1091,7 +1091,7 @@ function wavePreview() {
 			method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
 		}).then(r => r.json()).then(d => {
 			box.innerHTML = d.ok ? wavesHtml(d.entry)
-				: '<span class="text-danger">'+(d.error || 'cannot build the train')+'</span>';
+				: '<span class="text-danger">'+nobEsc(d.error || 'cannot build the train')+'</span>';
 		}).catch(() => { box.innerHTML = ''; });
 	}, 300);
 }
@@ -1431,7 +1431,7 @@ document.getElementById('s_submit').addEventListener('click', function() {
 	fetch(appUrl('/app/attack/schedule'), {
 		method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
 	}).then(r => r.json()).then(d => {
-		if (!d.ok) { msg.innerHTML = '<span class="text-danger">'+(d.error||'failed')+'</span>'; return; }
+		if (!d.ok) { msg.innerHTML = '<span class="text-danger">'+nobEsc(d.error||'failed')+'</span>'; return; }
 		const notes = (d.entry && d.entry.notes) || [];
 		msg.innerHTML = '<span class="text-success">Scheduled.</span>' +
 			notes.map(n => '<div class="text-warning">'+n+'</div>').join('');
@@ -1548,7 +1548,7 @@ function checkAllFloors() { PLAN_ROWS.forEach((r, i) => checkFloor(i)); }
 function templateOptions(selectedId) {
 	return Object.keys(TEMPLATES).map(id =>
 		'<option value="'+id+'"'+(id === selectedId ? ' selected' : '')+'>'+
-		TEMPLATES[id].name+'</option>').join('');
+		nobEsc(TEMPLATES[id].name)+'</option>').join('');
 }
 function initTemplates() {
 	const ids = Object.keys(TEMPLATES);
@@ -1656,12 +1656,12 @@ function renderPlan(plan) {
 		PLAN_ROWS.forEach(r => (r.problems||[]).concat(r.warnings||[]).forEach(t => { why[t] = (why[t]||0)+1; }));
 		const reasons = Object.keys(why);
 		note += reasons.length
-			? ' <span class="text-danger">Nothing is ticked: '+reasons.join('; ')+'</span>'
+			? ' <span class="text-danger">Nothing is ticked: '+nobEsc(reasons.join('; '))+'</span>'
 			: ' <span class="text-warning">Nothing is ticked — tick the rows you want to queue.</span>';
 	}
 	if (plan.skipped && plan.skipped.length) {
 		note += ' <span class="text-warning">'+plan.skipped.length+' line(s) skipped: '+
-			plan.skipped.map(s => 'line '+s.line+' ('+s.reason+')').join('; ')+'</span>';
+			plan.skipped.map(s => 'line '+s.line+' ('+nobEsc(s.reason)+')').join('; ')+'</span>';
 	}
 	if (Math.abs(plan.clock_offset) > 5) {
 		note += ' <span class="text-danger">This machine\'s clock is '+plan.clock_offset+
@@ -1674,9 +1674,9 @@ function renderPlan(plan) {
 		return '<tr class="'+(r.ok ? '' : 'text-muted')+'">'+
 			'<td><input type="checkbox" class="p-pick" data-i="'+i+'"'+
 				(r.selected ? ' checked' : '')+(r.ok ? '' : ' disabled')+'></td>'+
-			'<td><small>'+(r.origin_name || '<span class="text-danger">'+r.origin.join('|')+'</span>')+
+			'<td><small>'+(nobEsc(r.origin_name) || '<span class="text-danger">'+r.origin.join('|')+'</span>')+
 				'<span class="coord d-block">'+r.origin.join('|')+'</span></small></td>'+
-			'<td><small>'+(r.target_name || '')+'<span class="coord d-block">'+r.target.join('|')+'</span></small></td>'+
+			'<td><small>'+nobEsc(r.target_name)+'<span class="coord d-block">'+r.target.join('|')+'</span></small></td>'+
 			'<td><small>'+(r.kind === 'support'
 				? '<span class="badge badge-info">support</span>' : 'attack')+' · '+unitLabel(r.unit)+
 				(r.train ? ' <span class="badge badge-dark">'+r.count+'-noble train</span>' : '')+
@@ -1686,7 +1686,7 @@ function renderPlan(plan) {
 				(r.ok ? '' : ' <span class="badge badge-danger">blocked</span>')+
 				(r.ok && (r.warnings||[]).length ? ' <span class="badge badge-warning">check this</span>' : '')+
 				((r.problems||[]).concat(r.warnings||[]).map(t =>
-					'<div class="'+(r.ok ? 'text-warning' : 'text-danger')+'">'+t+'</div>').join(''))+
+					'<div class="'+(r.ok ? 'text-warning' : 'text-danger')+'">'+nobEsc(t)+'</div>').join(''))+
 				'</small></td>'+
 			'<td class="text-right"><small>'+fmtClockMs(lands)+'</small></td>'+
 			'<td class="text-right p-leaves" data-i="'+i+'"><small>'+(leaves ? fmtClock(leaves) : '—')+
@@ -1774,7 +1774,7 @@ document.getElementById('p_template_fill').addEventListener('click', function(e)
 		filled++;
 	});
 	document.getElementById('p_result').innerHTML = filled
-		? '<span class="text-muted">Filled '+filled+' row(s) from '+tpl.name+'.</span>'
+		? '<span class="text-muted">Filled '+filled+' row(s) from '+nobEsc(tpl.name)+'.</span>'
 		: '<span class="text-warning">No rows are ticked, so nothing was filled — tick a row '+
 		  'first, or use the dropdown inside the row.</span>';
 });
@@ -1851,8 +1851,8 @@ document.getElementById('p_queue').addEventListener('click', function() {
 		const bad = (d.results || []).filter(r => !r.ok);
 		const notes = (d.results || []).filter(r => r.ok && (r.notes || []).length);
 		out.innerHTML = '<span class="text-success">Queued '+d.queued+' of '+rows.length+'.</span>' +
-			notes.map(n => '<div class="text-warning">line '+n.line+': '+n.notes.join('; ')+'</div>').join('') +
-			bad.map(b => '<div class="text-danger">line '+b.line+' not queued: '+b.error+'</div>').join('') +
+			notes.map(n => '<div class="text-warning">line '+n.line+': '+nobEsc(n.notes.join('; '))+'</div>').join('') +
+			bad.map(b => '<div class="text-danger">line '+b.line+' not queued: '+nobEsc(b.error)+'</div>').join('') +
 			(d.queued ? '<div><a href="#scheduler" onclick="location.reload()">see the queue</a></div>' : '');
 		// Only leave the page when there is nothing here to read: a part-queued
 		// plan used to reload the errors away before they could be seen.
@@ -2109,7 +2109,7 @@ function nbAdd() {
 		msg.innerHTML = '<div class="mb-1"><strong>' + resp.added + ' added</strong>, ' +
 			bad.length + ' skipped</div>' +
 			bad.map(r => '<div class="text-warning"><span class="coord">' + r.coord +
-				'</span> — ' + (r.error || 'failed') + '</div>').join('') +
+				'</span> — ' + nobEsc(r.error || 'failed') + '</div>').join('') +
 			(resp.added ? '<div class="mt-1"><a href="#noble" onclick="location.reload()">' +
 				'reload to see the ' + resp.added + ' new job' + (resp.added === 1 ? '' : 's') +
 				'</a></div>' : '');

@@ -2,6 +2,7 @@ import collections
 import datetime
 import glob
 import json
+import math
 import re
 import os
 import signal
@@ -16,6 +17,7 @@ import psutil
 from core.filemanager import FileManager
 from core.instance_lock import InstanceLock
 from game import attack_scheduler, attack_plan
+from game.attack import parse_template_troops
 from game.events import ANVIL_PROFILES
 
 try:
@@ -186,6 +188,25 @@ def parse_hq_queue(entries):
         item["eta"] = max(0, int(ready) - int(time.time())) if ready else None
         out.append(item)
     return out
+
+
+class BadSetting(ValueError):
+    """A value the bot could not work with; the message goes to the user."""
+
+
+def _finite(text):
+    raise ValueError("%s is not a number" % text)
+
+
+def _peace_windows(windows):
+    for pair in windows:
+        try:
+            for end in ("start", "end"):
+                datetime.datetime.strptime(pair[end], "%d.%m.%y %H:%M:%S")
+        except (KeyError, TypeError, ValueError):
+            raise BadSetting('needs a list like [{"start": "24.12.26 00:00:00", '
+                             '"end": "26.12.26 00:00:00"}]')
+    return windows
 
 
 class DataReader:
@@ -396,8 +417,7 @@ class DataReader:
             with open(path) as f:
                 cached = json.load(f) or {}
             cached["when"] = 0
-            with open(path, "w") as f:
-                json.dump(cached, f, indent=2)
+            FileManager.save_json_file_atomic(cached, path)
             return True
         except Exception:
             return False
@@ -520,6 +540,9 @@ class DataReader:
     _grab_memo = {}
     _grab_memo_lock = threading.Lock()
 
+    # An unreadable cache file younger than this is taken to be half-written.
+    WRITING_SECONDS = 10
+
     @staticmethod
     def _dir_signature(path):
         """Cheap fingerprint of a cache dir: (file_count, newest_mtime).
@@ -559,26 +582,42 @@ class DataReader:
             if hit and hit[0] == signature:
                 return hit[1]
 
+        being_written = False
         for existing in os.listdir(c_path):
             existing = str(existing)
             if not existing.endswith(".json"):
                 continue
             t_path = DataReader.data_path("cache", cache_location, existing)
-            with open(t_path, 'r') as f:
+            key = existing.replace('.json', '')
+            try:
+                with open(t_path, 'r') as f:
+                    output[key] = json.load(f)
+            except FileNotFoundError:
+                continue
+            except Exception as e:
+                # Most likely the bot is writing it this very moment. It is the
+                # bot's file, so it stays; until it reads again the page keeps
+                # what it knew.
                 try:
-                    output[existing.replace('.json', '')] = json.load(f)
-                except Exception as e:
-                    print("Cache read error for %s: %s. Removing broken entry" % (t_path, str(e)))
-                    f.close()
-                    os.remove(t_path)
+                    young = time.time() - os.path.getmtime(t_path) < DataReader.WRITING_SECONDS
+                except OSError:
+                    continue
+                if young:
+                    being_written = True
+                else:
+                    print("Cache read error for %s: %s" % (t_path, str(e)))
+                if hit and key in hit[1]:
+                    output[key] = hit[1][key]
+
+        if being_written:
+            return output   # not remembered, so the next page reads it again
 
         with DataReader._grab_memo_lock:
             # Deliberately the signature taken *before* parsing. If the bot wrote
             # a report while we were reading, the post-parse signature would
             # match a result that never contained it and pin that stale copy
             # until the next write; the pre-parse one simply misses next time and
-            # re-reads. Same for the broken entries removed above - one extra
-            # pass and the memo settles.
+            # re-reads.
             DataReader._grab_memo[c_path] = (signature, output)
         return output
 
@@ -1421,8 +1460,7 @@ class DataReader:
         try:
             DataReader.ensure_data_dir("cache", "world")
             path = DataReader.data_path("cache", "world", "groups_refresh.json")
-            with open(path, "w") as handle:
-                json.dump({"requested": int(time.time())}, handle)
+            FileManager.save_json_file_atomic({"requested": int(time.time())}, path)
             return True
         except OSError:
             return False
@@ -1503,8 +1541,7 @@ class DataReader:
                     state = json.load(handle) or {}
             state["run_now"] = True
             DataReader.ensure_data_dir("cache")
-            with open(path, "w") as handle:
-                json.dump(state, handle, indent=2)
+            FileManager.save_json_file_atomic(state, path)
             return True
         except (OSError, ValueError):
             return False
@@ -1547,8 +1584,7 @@ class DataReader:
             with open(path) as handle:
                 state = json.load(handle) or {}
             state["refresh"] = True
-            with open(path, "w") as handle:
-                json.dump(state, handle, indent=2)
+            FileManager.save_json_file_atomic(state, path)
             return True
         except (OSError, ValueError):
             return False
@@ -1675,8 +1711,9 @@ class DataReader:
         if selling is on. The bot serves it on its next tick and removes it."""
         try:
             DataReader.ensure_data_dir("cache")
-            with open(DataReader.data_path("cache", "premium_check.json"), "w") as f:
-                json.dump({"requested": int(time.time())}, f)
+            FileManager.save_json_file_atomic(
+                {"requested": int(time.time())},
+                DataReader.data_path("cache", "premium_check.json"))
             return True
         except OSError:
             return False
@@ -2345,11 +2382,85 @@ class DataReader:
             return {}
 
     @staticmethod
-    def config_set(parameter, value):
+    def setting_value(parameter, value):
+        """What was typed for a setting, as the type config.example.json gives it.
+
+        The bot does arithmetic on numbers and splits texts, so a wrong type
+        saved here only shows up later, as a crash in the middle of a cycle.
+        Raises BadSetting. A setting the example does not know, or knows as null
+        ("not set"), takes whatever was typed.
+        """
+        if not parameter or value is None:
+            raise BadSetting("nothing to save")
+        example = DataReader._example_config()
+        known = True
+        for step in parameter.split("."):
+            if not isinstance(example, dict) or step not in example:
+                example, known = None, False
+                break
+            example = example[step]
+
+        def bad(needs):
+            return BadSetting("%s %s, not %r" % (parameter, needs, value))
+
+        text = str(value).strip()
+        if isinstance(example, str):
+            if parameter == "bot.active_hours" and not OverviewBuilder._active_bounds(text):
+                raise bad("needs hours like 6-23 or 5-23:30")
+            if text == "false" and parameter in ("village_template.building",
+                                                 "village_template.units"):
+                return False    # the "Off" choice
+            return str(value)
+        if parameter in ("farms.template_minimal_troops", "farms.night_farm.minimal"):
+            try:
+                return parse_template_troops(value)
+            except ValueError as e:
+                raise BadSetting("%s: %s" % (parameter, e))
+
         try:
-            value = json.loads(value)
-        except:
-            pass
+            parsed = json.loads(text, parse_constant=_finite)
+            if isinstance(parsed, float) and not math.isfinite(parsed):
+                raise ValueError
+        except ValueError:
+            parsed = None
+            if example is None:
+                if text.lower() in ("nan", "infinity", "-infinity") or \
+                        re.match(r"^-?[\d.]+e\d+$", text, re.I):
+                    raise bad("needs a normal number")
+                return None if known and not text else value
+        if example is None:
+            return parsed
+        if isinstance(example, bool):
+            if not isinstance(parsed, bool):
+                raise bad("is either true or false")
+        elif isinstance(example, (int, float)):
+            if isinstance(parsed, bool) or not isinstance(parsed, (int, float)):
+                raise bad("needs a number")
+        elif isinstance(example, dict):
+            if not isinstance(parsed, dict):
+                raise bad("needs a set of names and values")
+        elif isinstance(example, list):
+            if parsed is None or not isinstance(parsed, list):
+                if text.startswith(("[", "{")):
+                    raise bad("is not a readable list")
+                parsed = [part.strip() for part in text.split(",") if part.strip()]
+            if parameter == "farms.forced_peace_times":
+                return _peace_windows(parsed)
+            if parameter == "village_template.additional_farms":
+                return [str(village) for village in parsed]
+        return parsed
+
+    @staticmethod
+    def _example_config():
+        try:
+            with open(os.path.join(DataReader.project_root(), "config.example.json")) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    @staticmethod
+    def config_set(parameter, value):
+        value = DataReader.setting_value(parameter, value)
 
         def change(template):
             if "." in parameter:
@@ -2381,16 +2492,13 @@ class DataReader:
 
     @staticmethod
     def village_config_set(village_id, parameter, value):
-        try:
-            value = json.loads(value)
-        except json.decoder.JSONDecodeError:
-            pass
+        value = DataReader.setting_value("village_template.%s" % (parameter or ""), value)
 
         def change(template):
-            if village_id in template['villages']:
+            if village_id in template.get('villages', {}):
                 template['villages'][str(village_id)][parameter] = value
 
-        if village_id not in DataReader._config_update(change)['villages']:
+        if village_id not in DataReader._config_update(change).get('villages', {}):
             return False
         print("Deployed new configuration file")
         return True
@@ -2402,11 +2510,13 @@ class DataReader:
         path = DataReader.data_path("cache", "incomings", "%s.json" % command_id)
         if not os.path.exists(path):
             return False
-        with open(path, 'r') as f:
-            entry = json.load(f)
+        try:
+            with open(path, 'r') as f:
+                entry = json.load(f)
+        except (OSError, ValueError):
+            return False
         entry['tag'] = tag or None
-        with open(path, 'w') as f:
-            json.dump(entry, f, indent=2, sort_keys=False)
+        FileManager.save_json_file_atomic(entry, path)
         return True
 
     @staticmethod
@@ -2595,8 +2705,7 @@ class DataReader:
                 out[name.strip().lower()] = window.replace(" ", "")
         path = DataReader.data_path("cache", "night_bonus.json")
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as handle:
-            json.dump(out, handle)
+        FileManager.save_json_file_atomic(out, path)
         return out
 
     @staticmethod
@@ -3016,10 +3125,7 @@ class DataReader:
         Set a per-village parameter on every village plus the village_template,
         so a single quick-toggle (e.g. scavenging) applies account-wide.
         """
-        try:
-            value = json.loads(value)
-        except (ValueError, TypeError):
-            pass
+        value = DataReader.setting_value("village_template.%s" % (parameter or ""), value)
 
         def change(template):
             for vid in template.get("villages", {}):
@@ -3035,13 +3141,14 @@ class DataReader:
         c_path = DataReader.data_path("cache", "session.json")
         if not os.path.exists(c_path):
             return {"raw": "", "endpoint": "None", "server": "None", "world": "None"}
-        with open(c_path, 'r') as session_file:
-            session_data = json.load(session_file)
-            cookies = []
-            for c in session_data['cookies']:
-                cookies.append("%s=%s" % (c, session_data['cookies'][c]))
-            session_data['raw'] = ';'.join(cookies)
+        try:
+            with open(c_path, 'r') as session_file:
+                session_data = json.load(session_file)
+            session_data['raw'] = ';'.join(
+                "%s=%s" % (k, v) for k, v in (session_data.get('cookies') or {}).items())
             return session_data
+        except (OSError, ValueError, AttributeError):
+            return {"raw": "", "endpoint": "None", "server": "None", "world": "None"}
 
     @staticmethod
     def parse_cookie_string(raw):
@@ -3097,9 +3204,9 @@ class DataReader:
             except (ValueError, OSError):
                 pass
 
-        with open(session_path, 'w') as session_file:
-            json.dump({"endpoint": endpoint, "server": server, "cookies": cookies},
-                      session_file, indent=2)
+        # In one go: the bot's background threads read this file at any moment.
+        FileManager.save_json_file_atomic(
+            {"endpoint": endpoint, "server": server, "cookies": cookies}, session_path)
         # Keep the raw fallback in sync with what was just pasted.
         with open(os.path.join(cache_dir, "cookies.txt"), 'w') as cookie_file:
             cookie_file.write((raw or "").strip())
@@ -3118,8 +3225,7 @@ class DataReader:
                 state = {}
             state["logged_out"] = False
             try:
-                with open(state_path, 'w') as state_file:
-                    json.dump(state, state_file, indent=2)
+                FileManager.save_json_file_atomic(state, state_path)
             except OSError:
                 pass
         return True
@@ -3130,8 +3236,9 @@ class DataReader:
         if not cookies:
             return False
         cache_dir = DataReader.ensure_data_dir("cache")
-        with open(os.path.join(cache_dir, "portal_cookies.json"), 'w') as f:
-            json.dump({"domain": DataReader.portal_domain(), "cookies": cookies}, f, indent=2)
+        FileManager.save_json_file_atomic(
+            {"domain": DataReader.portal_domain(), "cookies": cookies},
+            os.path.join(cache_dir, "portal_cookies.json"))
         return True
 
     @staticmethod
@@ -3230,7 +3337,9 @@ class BuildingTemplateManager:
         for entry in t_list:
             if entry.startswith('#') or ':' not in entry:
                 continue
-            building, next_level = entry.split(':')
+            building, _, next_level = entry.partition(':')
+            if not next_level.strip().isdigit():
+                continue
             next_level = int(next_level)
             old = 0
             if building in out_data:
@@ -5839,12 +5948,26 @@ class BotManager:
             pass   # not our child; its own parent reaps it
         return False
 
+    @staticmethod
+    def _is_bot(pid):
+        """Alive, and still the bot: the system hands the number of a process
+        that ended to a new one."""
+        if not BotManager._alive(pid):
+            return False
+        try:
+            return any(str(part).strip("'\"").endswith("twb.py")
+                       for part in psutil.Process(pid).cmdline())
+        except psutil.AccessDenied:
+            return True
+        except psutil.NoSuchProcess:
+            return False
+
     def is_running(self, world=None):
         # Trust a process we started ourselves, otherwise detect an externally
         # started bot so the status is accurate however the bot was launched.
         key = self._world_key(world)
         pid = self._pids.get(key)
-        if pid and self._alive(pid):
+        if pid and self._is_bot(pid):
             return True
         detected = self.find_bot_pid(world)
         if detected and self._alive(detected):
@@ -5877,7 +6000,7 @@ class BotManager:
     def stop(self, world=None):
         key = self._world_key(world)
         target = self._pids.get(key)
-        if not (target and self._alive(target)):
+        if not (target and self._is_bot(target)):
             target = self.find_bot_pid(world)
         if target and self._alive(target):
             os.kill(target, signal.SIGTERM)

@@ -71,9 +71,8 @@
 	}
 
 	function set_config(parameter, value) {
-		$.getJSON("/app/config/set?parameter="+encodeURIComponent(parameter)+"&value="+encodeURIComponent(value), function(data){
-			console.log("Set values", parameter, value);
-		});
+		return $.getJSON("/app/config/set?parameter="+encodeURIComponent(parameter)+"&value="+encodeURIComponent(value))
+			.fail(function(xhr){ alert('Not saved: ' + ((xhr.responseJSON || {}).error || 'the panel refused the value')); });
 	}
 
 	function set_toggle_value(target, value) {
@@ -105,15 +104,15 @@
 		set_config(name, target.val());
 	}
 
-	function num_event() {
+	function num_event(event) {
       var target = $(event.target);
       var name = target.attr("data-type-option");
       if(name == undefined) alert("Error setting target");
-      set_values[name] = parseInt(target.val());
+      set_values[name] = target.val();
       $('#save_config').removeClass('disabled');
 	}
 
-	function text_event() {
+	function text_event(event) {
       var target = $(event.target);
       var name = target.attr("data-type-option");
       if(name == undefined) alert("Error setting target");
@@ -139,10 +138,10 @@
 		});
 
 		$('#save_config').click(function(){
-		  $.each(set_values, function(set_key, set_value){
-		    set_config(set_key, set_value);
+		  var saves = $.map(set_values, function(set_value, set_key){
+		    return set_config(set_key, set_value);
 		  });
-		  setTimeout(function(){location.reload()}, 500);
+		  $.when.apply($, saves).done(function(){ location.reload(); });
 		});
 
 		// Search across every section at once: matches the setting's display

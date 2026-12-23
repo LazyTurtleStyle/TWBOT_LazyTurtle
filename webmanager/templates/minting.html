@@ -175,11 +175,13 @@ document.querySelectorAll('.m-set').forEach(el => {
 	el.addEventListener('change', function() {
 		fetch('/app/config/set?parameter=' + encodeURIComponent(this.dataset.key) +
 			'&value=' + encodeURIComponent(this.value))
+			.then(r => r.json().then(d => { if (!r.ok) throw d.error; }))
 			.then(() => {
 				const note = document.getElementById('m_saved');
 				note.style.display = '';
 				setTimeout(() => { note.style.display = 'none'; }, 2500);
-			});
+			})
+			.catch(why => alert('Not saved: ' + why));
 	});
 });
 /* A countdown says "it is running" far better than a colour does. */

@@ -6,13 +6,12 @@ sys.path.insert(0, "../")
 
 from flask import Flask, jsonify, request, render_template, redirect, Response
 from jinja2 import UndefinedError
-from game.attack import parse_template_troops
 
 try:
     from webmanager.helpfile import (help_file, buildings, section_labels, config_groups,
                                      section_setup, unit_building, unit_list,
                                      retired_settings)
-    from webmanager.utils import (DataReader, BotManager, MapBuilder, BuildingTemplateManager,
+    from webmanager.utils import (BadSetting, DataReader, BotManager, MapBuilder, BuildingTemplateManager,
                                   UnitTemplateManager, OverviewBuilder, AttackPlanner,
                                   DefenseOverview, CSnipeOverview, SnipeOverview,
                                   DodgeOverview,
@@ -25,7 +24,7 @@ except ImportError:
     from helpfile import (help_file, buildings, section_labels, config_groups,
                           section_setup, unit_building, unit_list,
                           retired_settings)
-    from utils import (DataReader, BotManager, MapBuilder, BuildingTemplateManager,
+    from utils import (BadSetting, DataReader, BotManager, MapBuilder, BuildingTemplateManager,
                        UnitTemplateManager, OverviewBuilder, PlanImport,
                        AccountManagerOverview, EventOverview, MintingOverview,
                        FlagsOverview, BalancerOverview, ReportAnalysisOverview,
@@ -33,6 +32,7 @@ except ImportError:
 
 import datetime
 from html import escape as html_escape
+from urllib.parse import urlsplit
 
 bm = BotManager()
 
@@ -60,6 +60,44 @@ def _select_active_world():
     A ?world= query param overrides the cookie so cookie-less clients
     (the session-restore browser extension) can target a world."""
     DataReader.set_active_world(request.args.get("world") or request.cookies.get(WORLD_COOKIE))
+
+
+# Everything else under /app/ changes something, also where it is a plain GET.
+READ_ONLY = ("/app/nobles/view", "/app/nightbonus", "/app/village/groups",
+             "/app/troops/live", "/app/dead-clears", "/app/report_analysis/status",
+             "/app/village/note", "/app/snipe/wave", "/app/playerfarm/estimate",
+             "/app/tw-")
+
+
+@app.before_request
+def _only_from_the_dashboard():
+    """Refuse changes another website makes through the user's browser.
+
+    The panel has no login, so any page open in a browser on this network could
+    otherwise stop the bot or replace its session with one hidden image. A
+    browser says where a request comes from, or (an https page calling this http
+    one) keeps silent; it never leaves out that it is a browser. Scripts on the
+    machine and the session extension are let through.
+    """
+    if not request.path.startswith(("/app/", "/bot/")) or request.path == "/bot/log":
+        return None
+    if request.method == "GET" and request.path.startswith(READ_ONLY):
+        return None
+    source = request.headers.get("Origin") or request.headers.get("Referer")
+    if source is None:
+        if not (request.user_agent.string or "").startswith("Mozilla"):
+            return None
+    else:
+        parts = urlsplit(source)
+        if parts.scheme.endswith("-extension") or parts.netloc and parts.netloc in (
+                request.host, request.headers.get("X-Forwarded-Host")):
+            return None
+    return jsonify({"ok": False, "error": "only the dashboard itself can do this"}), 403
+
+
+@app.errorhandler(BadSetting)
+def _bad_setting(error):
+    return jsonify({"ok": False, "error": str(error)}), 400
 
 
 @app.context_processor
@@ -208,7 +246,9 @@ def preprocess_select(key, value, templates, village_id=None):
         key, village_id)
 
     for template in DataReader.template_grab(templates):
-        output += '<option value="%s" %s>%s</option>' % (template, 'selected' if template == value else '', template)
+        output += '<option value="%s" %s>%s</option>' % (
+            html_escape(template, quote=True), 'selected' if template == value else '',
+            html_escape(template))
     output += '</select>'
     return output
 
@@ -224,6 +264,7 @@ def pre_process_string(key, value, village_id=None):
     }
     if key in templates:
         return preprocess_select(key, value, templates[key], village_id)
+    value = html_escape(value, quote=True)
     if village_id:
         return '<input type="text" class="form-control" data-village-id="%s" data-type="text" value="%s" data-type-option="%s" />' % (
         village_id, value, key)
@@ -234,18 +275,22 @@ def pre_process_string(key, value, village_id=None):
 
 def pre_process_number(key, value, village_id=None):
     if village_id:
-        return '<input type="number" data-type="number" class="form-control" data-village-id="%s" value="%s" data-type-option="%s" />' % (
+        return '<input type="number" step="any" data-type="number" class="form-control" data-village-id="%s" value="%s" data-type-option="%s" />' % (
         village_id, value, key)
-    return '<input type="number" data-type="number" class="form-control" value="%s" data-type-option="%s" />' % (
+    return '<input type="number" step="any" data-type="number" class="form-control" value="%s" data-type-option="%s" />' % (
     value, key)
 
 
+def setting_text(value):
+    """A list as the text DataReader.setting_value reads back: names with commas
+    in between, anything more involved as JSON."""
+    if all(isinstance(item, str) and "," not in item for item in value):
+        return ', '.join(value)
+    return json.dumps(value)
+
+
 def pre_process_list(key, value, village_id=None):
-    if village_id:
-        return '<input type="text" data-type="list" class="form-control" data-village-id="%s" value="%s" data-type-option="%s" />' % (
-        village_id, ', '.join(value), key)
-    return '<input type="number" data-type="list" class="form-control" value="%s" data-type-option="%s" />' % (
-    ', '.join(value), key)
+    return pre_process_string(key, setting_text(value), village_id)
 
 
 # TribalWars flag type ids (stable across worlds) for the per-village flag_type
@@ -467,11 +512,9 @@ def pre_process_setup():
 def pre_process_village_config(village_id):
     config = sync()['config']
     template = config.get('village_template', {}) or {}
-    villages = config['villages']
-    if village_id in villages:
-        vcfg = villages[village_id]
-    else:
-        vcfg = villages[list(villages.keys())[0]]
+    # A village without settings of its own follows the template.
+    vcfg = (config.get('villages') or {}).get(village_id)
+    village_id = html_escape(village_id or "", quote=True)
     # Display-only merge: show every template field, using the village's own
     # value where it has one. Lets template keys added after a village was
     # saved (e.g. farm_priority_pop_pct) still render. Nothing is persisted
@@ -1315,9 +1358,9 @@ def get_map():
     sync_data = sync()
     # An explicit ?center=<village id> wins; otherwise the page opens on the
     # middle of our own villages, which the builder works out.
-    map_data = json.dumps(MapBuilder.build(
+    map_data = MapBuilder.build(
         sync_data['villages'], mine=sync_data.get('bot') or {},
-        current_village=request.args.get("center")))
+        current_village=request.args.get("center"))
     return render_template('map.html', data=sync_data, map=map_data)
 
 
@@ -2243,7 +2286,7 @@ def get_bot_log():
     """Return the last N lines of the bot's log file as JSON."""
     world = DataReader.active_world()
     path = _bot_log_path(world)
-    n = min(int(request.args.get('n', 200)), 500)
+    n = max(1, min(request.args.get('n', 200, type=int), 500))
     if not os.path.exists(path):
         return jsonify({'lines': [], 'missing': True, 'path': path})
     try:
@@ -2260,19 +2303,14 @@ def config_set():
     if not vid:
         parameter = request.args.get("parameter")
         value = request.args.get("value", None)
-        if parameter == "farms.template_minimal_troops":
-            # Stored as text this crashes the bot, so it is checked and saved as
-            # the dict it stands for rather than as whatever was typed.
-            try:
-                value = json.dumps(parse_template_troops(value))
-            except ValueError as e:
-                return jsonify({"error": "B template troops: %s" % e}), 400
         DataReader.config_set(parameter=parameter, value=value)
     else:
-        param = request.args.get("parameter")
+        param = request.args.get("parameter") or ""
         if param.startswith("village."):
             param = param.replace("village.", "")
-        DataReader.village_config_set(village_id=vid, parameter=param, value=request.args.get("value", None))
+        if not DataReader.village_config_set(village_id=vid, parameter=param,
+                                             value=request.args.get("value", None)):
+            raise BadSetting("village %s has no settings of its own yet" % vid)
 
     return jsonify(sync())
 

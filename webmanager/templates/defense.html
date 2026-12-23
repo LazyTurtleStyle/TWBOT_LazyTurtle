@@ -1929,11 +1929,13 @@ document.querySelectorAll('.dg-set').forEach(function(el) {
 	el.addEventListener('change', function() {
 		fetch('/app/config/set?parameter=' + encodeURIComponent(this.dataset.key) +
 			'&value=' + encodeURIComponent(this.value))
+			.then(r => r.json().then(d => { if (!r.ok) throw d.error; }))
 			.then(function() {
 				const note = document.getElementById('dg_saved');
 				note.style.display = '';
 				setTimeout(function() { note.style.display = 'none'; }, 2500);
-			});
+			})
+			.catch(why => alert('Not saved: ' + why));
 	});
 });
 // The bot replans every 10s (REPLAN_SECONDS in game/dodge.py) and the dodge
