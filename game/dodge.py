@@ -699,6 +699,12 @@ def _send(wrapper, clock, entry, settings, path):
             confirm, duration, err = attack_scheduler.prepare_command(
                 wrapper, vid, tx, ty, {"spy": "all"}, support=True, clock=clock,
                 keep=keep)
+        if err and "no troops at home" in err and entry.get("was_out"):
+            # Taken for never having left, but they are not home either: the
+            # list we looked in was incomplete. They are out after all.
+            _patch(did, path=path, was_out=None, **entry["was_out"])
+            _event(did, "the troops are out after all", path=path)
+            return True
         if err and "no troops at home" in err:
             _finish(did, "done", "nothing at home to dodge with", path=path,
                     notify=False)
@@ -738,6 +744,14 @@ def _send(wrapper, clock, entry, settings, path):
         # enough to plan the cancel, and to look the command up again for it.
         send_low = fired_at - 1000
         send_high = fired_at + int(clock.rtt * 1000) + 1000
+        # Written down before the launch: should the bot be stopped right now,
+        # the next one finds the troops out and brings them home.
+        out = {"status": "out", "launching": True, "missing": 0, "outgoing_id": None,
+               "cancel_url": None, "cancel_retry_at_ms": 0,
+               "send_ms": int(send_low), "travel_seconds": int(duration),
+               "cancel_at_ms": int(csnipe._plan_cancel(send_low, send_high, return_ms)[0]),
+               "target": {"id": tvid, "x": tx, "y": ty}}
+        _patch(did, path=path, **out)
         ok, msg = attack_scheduler.fire_command(wrapper, vid, confirm,
                                                 expect="support")
         if not ok:
@@ -749,6 +763,7 @@ def _send(wrapper, clock, entry, settings, path):
             done = csnipe.recall_or_keep_trying(
                 wrapper, vid, stray_id, stray, fired_at,
                 "the dodge of village %s to %s|%s" % (vid, tx, ty)) if stray else ""
+            _patch(did, path=path, status="planned", launching=False)
             _event(did, "send refused: %s%s" % (
                 msg, " (the command it made: %s)" % done if stray else ""),
                 path=path)
@@ -762,7 +777,8 @@ def _send(wrapper, clock, entry, settings, path):
             _event(did, "could not find the command yet - looking again for the "
                    "cancel", path=path)
         cancel_at, _, k = csnipe._plan_cancel(send_low, send_high, return_ms)
-        _patch(did, path=path, status="out", send_ms=int(send_low),
+        _patch(did, path=path, status="out", launching=command_id is None,
+               send_ms=int(send_low),
                outgoing_id=command_id, cancel_url=cancel_url,
                cancel_at_ms=int(cancel_at),
                return_planned_ms=int(send_low + 2000 * k),
@@ -782,6 +798,38 @@ def _send(wrapper, clock, entry, settings, path):
     _event(did, "none of the nearest villages is far enough away for the "
            "troops at home", path=path)
     return False
+
+
+def _find_launched(wrapper, clock, entry, path):
+    """Look up a dodge whose launch was never read back (a lost request, or the
+    bot was stopped in between). Not there three times running means that it
+    never left, and the dodge is planned again."""
+    did, target = entry["id"], entry["target"]
+    page = clock.sync(wrapper, "game.php?village=%s&screen=overview" % entry["village_id"])
+    if not csnipe._is_game_page(page):
+        return _patch(did, path=path, find_at_ms=int(time.time() * 1000 + CANCEL_RETRY_MS))
+    travel = int(entry["travel_seconds"]) * 1000
+    command_id, arrival_ms, cancel_url = csnipe._locate_outgoing(
+        wrapper, clock, entry["village_id"], target["x"], target["y"],
+        int(entry["send_ms"]) + 1000 + travel, known=csnipe.recorded_ids())
+    if command_id:
+        found = {"launching": False, "outgoing_id": command_id, "cancel_url": cancel_url}
+        if arrival_ms is not None:
+            sent = arrival_ms - travel
+            found["send_ms"] = int(sent)
+            found["cancel_at_ms"] = int(csnipe._plan_cancel(
+                sent, sent, int(entry["return_ms"]))[0])
+        _event(did, "found the command that is out", path=path)
+        return _patch(did, path=path, **found)
+    missing = int(entry.get("missing") or 0) + 1
+    if missing < 3:
+        return _patch(did, path=path, missing=missing,
+                      find_at_ms=int(time.time() * 1000 + 1500))
+    _event(did, "the troops never left - planning it again", path=path)
+    was_out = {k: entry.get(k) for k in ("status", "send_ms", "cancel_at_ms", "target",
+                                         "travel_seconds")}
+    return _patch(did, path=path, status="planned", launching=False, missing=0,
+                  retry_at_ms=0, was_out=was_out)
 
 
 def _cancel_failed(entry, path, why="it did not get through"):
@@ -930,6 +978,18 @@ class Runner:
                 except Exception as exc:
                     logger.exception("dodge %s cancel crashed", e.get("id"))
                     _cancel_failed(e, path, str(exc) or type(exc).__name__)
+                return 0.2
+
+        for e in outs:
+            if e.get("launching") and e.get("target") \
+                    and int(e.get("find_at_ms") or 0) <= time.time() * 1000:
+                try:
+                    _find_launched(self.wrapper, self.clock, e, path)
+                except Exception as exc:
+                    logger.exception("dodge %s lookup crashed", e.get("id"))
+                    _patch(e["id"], path=path,
+                           find_at_ms=int(time.time() * 1000 + CANCEL_RETRY_MS))
+                    _event(e["id"], "could not look the command up: %s" % exc, path=path)
                 return 0.2
 
         if not settings["enabled"]:

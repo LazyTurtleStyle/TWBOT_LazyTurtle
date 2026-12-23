@@ -1018,6 +1018,16 @@ class TWB:
             except Exception as exc:
                 logger.warning("Minting pass failed: %s", exc)
 
+    @staticmethod
+    def recover_queue(module):
+        """Let a runner sort out what a stopped bot left behind, without that
+        ever being the reason it does not start."""
+        try:
+            module.recover()
+        except Exception as exc:
+            logging.getLogger("twb").warning(
+                "Could not sort out the old %s queue: %s", module.__name__, exc)
+
     def scheduled_attack_runner(self, config):
         """Background loop: fire timed attacks queued from the Attack tab.
 
@@ -1038,6 +1048,7 @@ class TWB:
         network_lead = float(config["bot"].get(
             "sched_lead_seconds", attack_scheduler.NETWORK_LEAD))
         last_prune = 0
+        self.recover_queue(attack_scheduler)
         while self.should_run:
             try:
                 now = time.time()
@@ -1082,6 +1093,7 @@ class TWB:
         network_lead = float(config["bot"].get(
             "sched_lead_seconds", attack_scheduler.NETWORK_LEAD))
         last_prune = 0
+        self.recover_queue(csnipe)
         while self.should_run:
             try:
                 now = time.time()
@@ -1178,6 +1190,7 @@ class TWB:
         last_prune = 0
         last_wave = 0
         village_ids = list((config.get("villages") or {}).keys())
+        self.recover_queue(snipe)
         while self.should_run:
             try:
                 now = time.time()

@@ -233,7 +233,8 @@ def claim_due(path=None, now=None):
     """Atomically move due armed snipes to 'running' and return them. A snipe
     that has been 'running' far longer than any legitimate execution lost its
     runner and is marked failed (its send may already have fired, so it must
-    not be re-executed)."""
+    not be re-executed). What a stopped bot left behind is sorted out sooner,
+    by recover()."""
     now = now if now is not None else time.time()
     claimed = []
 
@@ -243,6 +244,7 @@ def claim_due(path=None, now=None):
             if status == "armed" and float(c.get("start_ts", 0)) <= now:
                 c["status"] = "running"
                 c["claimed_at"] = int(now)
+                c["claimed_by"] = attack_scheduler.RUN_ID
                 claimed.append(dict(c))
             elif (status == "running"
                     and now - int(c.get("claimed_at", 0)) > STALE_RUNNING_SECONDS):
@@ -251,6 +253,43 @@ def claim_due(path=None, now=None):
                 c["result"] = "runner died mid-snipe (bot restarted?)"
     _update(mut, path)
     return claimed
+
+
+def recover(path=None, resume=True):
+    """Sort out what a bot that was stopped left 'running'. Once, at start.
+
+    `launching` is written just before a send. Without it the troops never
+    left, and the snipe is armed again. With it a cancel-snipe is taken up
+    where it was left (`resume`): its troops have to come home. A support snipe
+    may or may not have left, and is not sent a second time."""
+    unsure = []
+
+    def mut(commands):
+        for c in commands:
+            if c.get("status") != "running" \
+                    or c.get("claimed_by") == attack_scheduler.RUN_ID:
+                continue
+            launching = c.get("launching")
+            if not c.get("claimed_by"):         # left by an older version
+                launching = True
+            if c.get("cancelled_ms"):
+                c.update(status="done", finished=int(time.time()),
+                         result="cancelled just before the bot was stopped")
+            elif not launching:
+                c["status"] = "armed"
+            elif resume and c.get("send_target_ms") and c.get("travel_seconds"):
+                c.update(status="armed", resume=True, start_ts=int(time.time()))
+            else:
+                c.update(status="failed", finished=int(time.time()),
+                         result="the bot was stopped around its send - it may have "
+                                "left, look in the rally point")
+                if not c.get("wave"):
+                    unsure.append(dict(c))
+    _update(mut, path)
+    if unsure:
+        Notification.alert(
+            "TWB: the bot was stopped while sending %s. They may have left or not - "
+            "look in the rally point." % ", ".join(_describe(c) for c in unsure[:5]))
 
 
 def _others_waiting(snipe_id, path=None, now=None):
@@ -689,6 +728,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
     try a later 2s slot - until a measured send lands the return inside
     [R, R + window_ms] or time runs out (or, with another snipe
     waiting on the runner, after MAX_SEND_ATTEMPTS)."""
+    if snipe.get("resume"):
+        return _resume(wrapper, snipe, path)
     sid = snipe.get("id")
     village_id = snipe.get("village_id")
     return_ms = int(snipe.get("return_ms", 0))
@@ -824,7 +865,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
                            notify=False)
 
         _patch(sid, path=path, send_target_ms=int(send_target),
-               travel_seconds=int(duration), send_attempts=attempt)
+               travel_seconds=int(duration), send_attempts=attempt, launching=True)
         # The landing this aim implies, said before the send rather than after
         # it: the ms alone cannot show a 2-second parity that is off, which is
         # exactly the failure that looks like "right ms, one second out".
@@ -939,6 +980,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             _event(sid, "cancel of the missed attempt failed; keeping it "
                    "(late-safe) instead of risking a double command", path=path)
             break
+        _patch(sid, path=path, launching=False)
         cancelled_at = clock.server_now_ms()
         # a cancelled command walks home for as long as it was under way
         home_ms = cancelled_at + (cancelled_at - send_actual) + 3000
@@ -947,6 +989,62 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
                            "the outgoing command was already cancelled",
                            path=path, notify=False)
 
+    return _bring_home(wrapper, clock, snipe, path, send_low, send_high,
+                       send_target + duration * 1000, command_id, cancel_url,
+                       known=recorded_ids() | (attempts - {command_id}))
+
+
+def _resume(wrapper, snipe, path=None):
+    """Take up a cancel-snipe whose bot was stopped after (or around) the send."""
+    sid, village_id = snipe.get("id"), snipe.get("village_id")
+    target = snipe.get("target_x"), snipe.get("target_y")
+    travel = int(snipe["travel_seconds"]) * 1000
+    expected = int(snipe["send_target_ms"]) + travel
+    until = int(snipe["send_target_ms"]) + _cancel_window_ms()
+    known = recorded_ids() - {snipe.get("outgoing_id")}
+    _event(sid, "taken up again after a restart", path=path)
+    clock = _Clock()
+    command_id = arrival_ms = cancel_url = None
+    missing = 0
+    while time.time() * 1000 < until:
+        page = clock.sync(wrapper, "game.php?village=%s&screen=overview" % village_id)
+        if _is_game_page(page) and clock.offset_ms is not None:
+            command_id, arrival_ms, cancel_url = _locate_outgoing(
+                wrapper, clock, village_id, target[0], target[1], expected, known=known)
+            if command_id:
+                break
+            missing += 1
+            if missing >= 3:
+                # It is not walking, so it never left: start over.
+                _patch(sid, path=path, status="armed", resume=False, launching=False)
+                _event(sid, "the send never left - armed again", path=path)
+                return None
+        else:
+            _refresh_cookies(wrapper)
+        time.sleep(1.5)
+    if not command_id:
+        Notification.alert("TWB c-snipe: after a restart %s could not be found to recall. "
+                           "Look in the rally point." % _describe(snipe))
+        return _finish(sid, "failed", "not found again after a restart - look in the "
+                       "rally point", path=path, notify=False)
+    if arrival_ms is not None:
+        send_low = send_high = arrival_ms - travel
+    else:
+        send_low = int(snipe["send_target_ms"]) - UNMEASURED_SEND_EARLY_MS
+        send_high = int(snipe["send_target_ms"]) + int(clock.rtt * 1000)
+    return _bring_home(wrapper, clock, snipe, path, send_low, send_high, expected,
+                       command_id, cancel_url, known=known)
+
+
+def _bring_home(wrapper, clock, snipe, path, send_low, send_high, expected_arrival,
+                command_id, cancel_url, known=()):
+    """The second half of a cancel-snipe: wait for the halfway point, cancel,
+    and report when the troops are back."""
+    sid, village_id = snipe.get("id"), snipe.get("village_id")
+    return_ms = int(snipe.get("return_ms", 0))
+    support = bool(snipe.get("support"))
+    window_ms = int(snipe.get("window_ms") or 0)
+    send_actual = send_high
     cancel_at, margin_ms, k = _plan_cancel(send_low, send_high, return_ms)
     return_planned = send_low + 2000 * k
     _patch(sid, path=path, send_ms=int(send_actual), outgoing_id=command_id,
@@ -982,7 +1080,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
     def find():
         cid, _, url = _locate_outgoing(
             wrapper, clock, village_id, snipe.get("target_x"), snipe.get("target_y"),
-            send_target + duration * 1000, known=recorded_ids() | attempts)
+            expected_arrival, known=known)
         return cid, url
 
     if not cancel_url and not disarmed:
@@ -1026,6 +1124,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
     # server-side cancel moment gives the quantized estimate (the second
     # boundaries crossed, see _plan_cancel), and the returning command's ms
     # clock in the command list is the authoritative value when readable.
+    _patch(sid, path=path, cancelled_ms=int(cancel_actual))
     elapsed_s = max(0, int(cancel_actual) // 1000 - int(send_actual) // 1000)
     return_actual = int(send_actual + 2000 * elapsed_s)
     _, arrival_back_ms, _ = _locate_outgoing(

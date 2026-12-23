@@ -286,6 +286,18 @@ def claim_due(path=None, now=None):
     return csnipe.claim_due(path=_path(path), now=now)
 
 
+def recover(path=None):
+    """Sort out what a bot that was stopped left behind. Once, at start."""
+    csnipe.recover(path=_path(path), resume=False)
+
+
+def _missed(snipe, why):
+    """Say that a snipe never went. Not for a wave: that arms far more attempts
+    than it needs, and missing most of them is how it works."""
+    if not snipe.get("wave"):
+        Notification.alert("TWB: a snipe was missed - %s (%s)." % (why, route_text(snipe)))
+
+
 def _village_label(village_id, name=None, coords=None):
     """'007 | Name (587|431)' from what the snipe knows plus the village cache."""
     data = FileManager.load_json_file("cache/villages/%s.json" % village_id) or {}
@@ -380,6 +392,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
            % (clock.offset_ms, clock.rtt * 1000), path=path)
 
     if land_ms - clock.server_now_ms() < 5000:
+        _missed(snipe, "it was only taken up after its moment")
         return _finish(sid, "failed", "claimed too late - the landing moment "
                        "is under 5s away", path=path)
 
@@ -409,6 +422,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     send_at = land_ms - duration * 1000
     now = clock.server_now_ms()
     if send_at < now + 1000:
+        _missed(snipe, "its send moment had passed")
         return _finish(sid, "failed", "too late: server travel is %ds so the "
                        "send moment already passed (%.1fs ago)"
                        % (duration, (now - send_at) / 1000.0), path=path)
@@ -464,6 +478,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
             _event(sid, "re-synced before the launch (offset %+dms, was %+dms, "
                    "rtt %dms)" % (clock.offset_ms, before, clock.rtt * 1000),
                    path=path)
+    csnipe._patch(sid, path=qpath, launching=True)
     # Same reason as the sync: fire on a fresh connection, whatever the gap
     # since the last request. A launch 25s after its sync rode the still-open
     # connection and landed -81ms (nl116, 2026-10-05).

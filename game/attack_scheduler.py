@@ -40,6 +40,7 @@ import uuid
 
 from core.extractors import Extractor
 from core.filemanager import FileManager
+from core.notification import Notification
 from core.server_clock import GameClock
 
 try:
@@ -62,10 +63,9 @@ logger = logging.getLogger("AttackScheduler")
 # its send moment, so only the final fast launch request remains to time. Must
 # comfortably exceed the open+confirm round-trips.
 PRESTAGE_SECONDS = 15
-# A command legitimately sits in 'sending' only for the brief pre-stage + launch
-# window (a few seconds beyond PRESTAGE_SECONDS). Past this many seconds it must
-# be a leftover from a crashed launch, so claim_due may reclaim and retry it.
-STALE_SENDING_SECONDS = 120
+# This process, written on everything it claims. A command still being worked on
+# by another id was left behind by a bot that is gone: see recover().
+RUN_ID = uuid.uuid4().hex
 # Compensation (seconds) for the launch request's own one-way latency: fire this
 # much before the computed launch moment so troops actually leave on time. Tune
 # to roughly your ping to the game server (observed near-zero on a fast host, so
@@ -329,14 +329,10 @@ def _group_landed(commands):
 
 def claim_due(path=None, lead=0.0, now=None):
     """Atomically move every due pending command to 'sending' and return them, so
-    a command is claimed by exactly one caller (no double-send).
-
-    A command already in 'sending' whose claim is older than STALE_SENDING_SECONDS
-    is treated as abandoned (the process that claimed it crashed mid-launch) and
-    is reclaimed too, otherwise it would stay 'sending' forever, never retried
-    (only 'pending' is normally claimed) and never pruned."""
+    a command is claimed by exactly one caller (no double-send). One left in
+    'sending' by a bot that was stopped is not touched here: see recover()."""
     now = now if now is not None else time.time()
-    claimed = []
+    claimed, missed = [], []
 
     def mut(commands):
         landed = _group_landed(commands)
@@ -350,10 +346,6 @@ def claim_due(path=None, lead=0.0, now=None):
                 c["result"] = "not needed: %d of its group already sent" % landed[g["group"]]
                 continue
             due = float(c.get("send_ts", 0)) - command_prestage(c, lead) <= now
-            stale = (
-                status == "sending"
-                and now - int(c.get("claimed_at", 0)) > STALE_SENDING_SECONDS
-            )
             late = now - float(c.get("send_ts", 0))
             if status == "pending" and due and late > MAX_LATE_SECONDS:
                 # Its launch moment is long gone (the bot was stopped, logged
@@ -362,13 +354,76 @@ def claim_due(path=None, lead=0.0, now=None):
                 # have changed hands since. Never fire it.
                 c["status"] = "failed"
                 c["result"] = "missed: its launch was %d min ago, not sent" % (late // 60)
+                c["finished"] = int(now)
+                missed.append(dict(c))
                 continue
-            if (status == "pending" and due) or stale:
+            if status == "pending" and due:
                 c["status"] = "sending"
                 c["claimed_at"] = int(time.time())
+                c["claimed_by"] = RUN_ID
+                c["launching"] = False
                 claimed.append(dict(c))  # copy: caller reads it after the lock releases
     update(mut, path)
+    if missed:
+        Notification.alert("TWB: %s missed and not sent any more: %s" % (
+            "a timed command was" if len(missed) == 1
+            else "%d timed commands were" % len(missed), describe_all(missed)))
     return claimed
+
+
+def describe(command):
+    """A command in the words of a message."""
+    return "%s of village %s on %s|%s (landing %s)" % (
+        "support" if command.get("support") else
+        "nobles" if has_noble(command) else "attack",
+        command.get("origin_id"), command.get("target_x"), command.get("target_y"),
+        time.strftime("%H:%M:%S", time.localtime(float(command.get("arrival_ts") or 0))))
+
+
+def describe_all(commands, most=5):
+    text = ", ".join(describe(c) for c in commands[:most])
+    return text + (" and %d more" % (len(commands) - most) if len(commands) > most else "")
+
+
+def has_noble(command):
+    return any((units or {}).get("snob") for units in
+               [command.get("units")] + list(command.get("waves") or []))
+
+
+def recover(path=None):
+    """Sort out what a bot that was stopped left in 'sending'. Once, at start.
+
+    `launching` is written just before a launch. Without it the command never
+    left, so it goes back in the queue (where one that is by now too late is
+    dropped). With it nobody can know: sending it again could be the second
+    time, so it is not, and you are asked to look."""
+    unsure = []
+
+    def mut(commands):
+        for c in commands:
+            if c.get("status") != "sending" or c.get("claimed_by") == RUN_ID:
+                continue
+            if c.get("claimed_by") and not c.get("launching"):
+                c["status"] = "pending"
+                continue
+            c["status"] = "failed"
+            c["finished"] = int(time.time())
+            c["result"] = ("the bot was stopped around its launch - it may have left, "
+                           "look in the rally point")
+            unsure.append(dict(c))
+    update(mut, path)
+    if unsure:
+        Notification.alert("TWB: the bot was stopped while sending %s. It may have "
+                           "left or not - look in the rally point."
+                           % describe_all(unsure))
+
+
+def _mark_launching(command_id, path=None):
+    def mut(commands):
+        for c in commands:
+            if c.get("id") == command_id:
+                c["launching"] = True
+    update(mut, path)
 
 
 def _set_status(command_id, status, path=None, **extra):
@@ -800,7 +855,7 @@ def send_command(wrapper, origin_id, x, y, units):
 
 
 def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
-                  network_lead, command_id, expect, target=None):
+                  network_lead, command_id, expect, target=None, on_launch=None):
     """Wait for the launch moment, re-reading the server clock PRESYNC_SECONDS
     before it, then fire every prepared confirm back-to-back. Returns
     (results, aimed_on, lead_ms): results is [(ok, msg)] per confirm."""
@@ -833,6 +888,9 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
                 clock.offset_ms = before
             wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
             aimed_on += ", re-synced %.0fs before" % PRESYNC_SECONDS
+        if on_launch:
+            on_launch()
+            wait, _ = launch_wait(arrival, duration, lead, clock, command_id)
         if correction:
             aimed_on += ", calibrated %+dms" % round(correction)
         if wait > 0:
@@ -962,7 +1020,8 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
     results, aimed_on, lead_ms = _aim_and_fire(
         wrapper, clock, command.get("origin_id"), arrival, duration, [confirm_data],
         network_lead, command.get("id"), "support" if support else "attack",
-        target=(command.get("target_x"), command.get("target_y")))
+        target=(command.get("target_x"), command.get("target_y")),
+        on_launch=command.get("on_launch"))
     ok, msg = results[0]
     if not ok:
         return ok, msg
@@ -1104,7 +1163,8 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
     duration = prepared[0][2]
     results, aimed_on, lead_ms = _aim_and_fire(
         wrapper, clock, origin, arrival, duration, [p[1] for p in prepared],
-        network_lead, command.get("id"), "attack", target=(x, y))
+        network_lead, command.get("id"), "attack", target=(x, y),
+        on_launch=command.get("on_launch"))
     sent, errors = [], list(failed)
     for (index, _cd, _duration), (ok, msg) in zip(prepared, results):
         if ok:
@@ -1160,6 +1220,7 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
     moments = {c.get("id"): launch_ms(c) for c in singles}
     for c in sorted(trains + singles, key=when):
         cid = c.get("id")
+        c["on_launch"] = lambda cid=cid: _mark_launching(cid, path)
         try:
             if c.get("waves"):
                 ok, msg = execute_timed_train(wrapper, c, network_lead=network_lead)
