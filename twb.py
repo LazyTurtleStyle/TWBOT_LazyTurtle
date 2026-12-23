@@ -157,6 +157,8 @@ class TWB:
     # overview pages (game/lightpass.py). 0 = not yet, so a start refreshes.
     light_refreshed_at = 0
     runs = 0
+    # Set by main() on a bot that takes over from one that crashed.
+    is_retry = False
     # When this process started. Stamped into the heartbeat so the dashboard can
     # tell "reports stopped coming in" apart from "the bot only just came back
     # up and nothing has had time to return yet" (see OverviewBuilder._farm_stall_state).
@@ -1504,6 +1506,11 @@ class TWB:
         # Lets the captcha wait slow its re-checks down overnight instead of
         # polling a blocked session every 20s until someone wakes up.
         self.wrapper.quiet_hours_check = self.in_quiet_hours
+        if self.is_retry and config["bot"].get("user_agent", None):
+            # The login check of a retry has always gone out with the configured
+            # user agent, left in the headers all wrappers used to share. A
+            # first start sets it after the check, below.
+            self.wrapper.headers["user-agent"] = config["bot"]["user_agent"]
         self.wrapper.start()
         # A fresh process can't already be inside the captcha-wait loop that owns
         # this marker (core/request.py's _await_captcha_clear), so any leftover
@@ -1926,6 +1933,7 @@ def main():
     crashes = 0
     while crashes < CRASH_LIMIT:
         t = TWB()
+        t.is_retry = crashes > 0
         started = time.monotonic()
         try:
             t.start()

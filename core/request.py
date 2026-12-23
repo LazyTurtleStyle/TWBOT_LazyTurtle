@@ -103,6 +103,9 @@ class WebWrapper:
         """
         Construct the session and detect variables
         """
+        # Its own copy: every background thread has a wrapper, and what one page
+        # sets here (token, referer) is only true for the wrapper that read it.
+        self.headers = dict(WebWrapper.headers)
         self.web = requests.session()
         self.auth_endpoint = url
         self.server = server
@@ -117,8 +120,8 @@ class WebWrapper:
         if xsrf:
             self.headers['x-csrf-token'] = xsrf.group(1)
             self.logger.debug("Set CSRF token")
-        elif 'x-csrf-token' in self.headers:
-            del self.headers['x-csrf-token']
+        else:
+            self.headers.pop('x-csrf-token', None)
         self.headers['Referer'] = response.url
         self.last_response = response
         get_h = re.search(r'&h=(\w+)', response.text)
