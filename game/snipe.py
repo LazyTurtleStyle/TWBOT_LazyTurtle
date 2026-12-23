@@ -245,7 +245,7 @@ def _rename_kept(wrapper, sid, command_id, label, path=None):
     try:
         res = rename_command_ingame(command_id, label, cookies,
                                     getattr(wrapper, "endpoint", "") or "",
-                                    headers.get("User-Agent"), label_cfg=cfg)
+                                    headers.get("user-agent"), label_cfg=cfg)
     except Exception as exc:  # a missing name is cosmetic, never fatal
         res = {"ok": False, "error": str(exc)}
     _event(sid, "renamed the support to %s" % label if res.get("ok")
