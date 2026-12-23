@@ -135,7 +135,7 @@ class DefenceManager:
 
         confirm_url = f"game.php?village={self.village_id}&screen=place&try=confirm"
         conf = self.wrapper.post_url(url=confirm_url, data=pre_data)
-        if '<div class="error_box">' in conf.text:
+        if not conf or '<div class="error_box">' in conf.text:
             return False
         duration = Extractor.attack_duration(conf)
         self.logger.info(

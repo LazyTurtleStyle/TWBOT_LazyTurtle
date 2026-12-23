@@ -473,7 +473,12 @@ class ResourceManager:
                 "delete": "Verwijderen",
                 "h": self.wrapper.last_h,
             }
-            self.wrapper.post_url(url=post_url, data=post)
+            if self.wrapper.post_url(url=post_url, data=post) is None:
+                # Still on the market, so still ours to remove next time.
+                self.logger.warning(
+                    "Removing our own offer %s did not go through, trying again "
+                    "next cycle", offer)
+                continue
             self.logger.info(
                 "Removing our own offer %s from market because it existed too long" % offer
             )

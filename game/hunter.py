@@ -109,7 +109,7 @@ class Hunter:
 
         confirm_url = "game.php?village=%s&screen=place&try=confirm" % self.village_id
         conf = self.wrapper.post_url(url=confirm_url, data=pre_data)
-        if '<div class="error_box">' in conf.text:
+        if not conf or '<div class="error_box">' in conf.text:
             return False
         duration = Extractor.attack_duration(conf)
         confirm_data = {}
@@ -152,7 +152,7 @@ class Hunter:
 
         confirm_url = "game.php?village=%s&screen=place&try=confirm" % self.village_id
         conf = self.wrapper.post_url(url=confirm_url, data=pre_data)
-        if '<div class="error_box">' in conf.text:
+        if not conf or '<div class="error_box">' in conf.text:
             return False
         duration = Extractor.attack_duration(conf)
 

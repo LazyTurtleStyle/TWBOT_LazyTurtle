@@ -185,9 +185,12 @@ class WebWrapper:
         cls._track_write({"kind": kind, "requests": cls.request_count,
                           "by_screen": dict(cls.request_by_screen)})
 
-    def get_url(self, url, headers=None):
+    def get_url(self, url, headers=None, action=False):
         """
         Fetches a URL using a basic GET request
+
+        `action`: this GET does something in the game (queueing a building)
+        rather than read a page. Then a captcha means it failed, as in post_url.
         """
         self.headers['Origin'] = (self.endpoint if self.endpoint else self.auth_endpoint).rstrip('/')
         if not self.priority_mode:
@@ -204,7 +207,8 @@ class WebWrapper:
                 self.logger.warning("Bot protection hit during background poll, skipping")
                 return res
             if 'data-bot-protect="forced"' in res.text:
-                return self._await_captcha_clear(url, headers)
+                res = self._await_captcha_clear(url, headers)
+                return None if action else res
             return res
         except Exception as e:
             self.logger.warning("GET %s: %s", url, str(e))
@@ -308,6 +312,8 @@ class WebWrapper:
     def post_url(self, url, data, headers=None):
         """
         Sends a basic POST request with urlencoded postdata
+
+        Returns None when it failed, which includes running into a captcha.
         """
         if not self.priority_mode:
             time.sleep(
@@ -330,7 +336,13 @@ class WebWrapper:
                 # Building/recruiting/scavenging actions go through here too;
                 # without this check a captcha hit on a POST was invisible to
                 # the dashboard (no "captcha" banner, just a silent no-op).
-                return self._await_captcha_clear(url, headers)
+                self._await_captcha_clear(url, headers)
+                # The game answered with the captcha instead of doing it, and
+                # the page that shows it is solved is not an answer to this
+                # POST: report a failure, so the caller tries again later.
+                self.logger.warning(
+                    "An action ran into the captcha and was not carried out")
+                return None
             return res
         except Exception as e:
             self.logger.warning("POST %s %s: %s", url, enc, str(e))

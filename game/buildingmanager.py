@@ -389,7 +389,17 @@ class BuildingManager:
                     ),
                 )
                 self.levels[entry] += 1
-                response = self.wrapper.get_url(check["build_link"].replace("amp;", ""))
+                response = self.wrapper.get_url(
+                    check["build_link"].replace("amp;", ""), action=True)
+                if response is None:
+                    # Not known to be built (captcha, network error), so not
+                    # counted. The next run reads the real queue off the page
+                    # and builds it then, unless it did get through after all.
+                    self.levels[entry] -= 1
+                    self.waits.remove(queue)
+                    self.logger.warning(
+                        "Building %s did not go through, trying again next cycle", entry)
+                    return False
                 if self.can_build_three_min:
                     # Wait some random time
                     time.sleep(random.randint(3, 7) / 10)

@@ -558,6 +558,15 @@ class TroopManager:
             return status
         return status
 
+    def _gather_failed(self, option, cycle_haul):
+        """A squad that did not get away (captcha, network error). The squads
+        sent before it still count; the rest waits for the next cycle, which
+        reads from the game what is really out."""
+        log_scavenge_run(self.village_id, cycle_haul)
+        self.logger.warning(
+            "Gather operation %s did not go through, trying again next cycle", option)
+        return False
+
     def gather(self, selection=1, disabled_units=[], advanced_gather=True, consolidate=0,
                reserved=None):
         """
@@ -717,12 +726,13 @@ class TroopManager:
                             payload["squad_requests[0][candidate_squad][unit_counts][%s]" % item] = "0"
                     payload["squad_requests[0][candidate_squad][carry_max]"] = str(curr_haul)
                     payload["h"] = self.wrapper.last_h
-                    self.wrapper.get_api_action(
+                    if self.wrapper.get_api_action(
                         action="send_squads",
                         params={"screen": "scavenge_api"},
                         data=payload,
                         village_id=self.village_id,
-                    )
+                    ) is None:
+                        return self._gather_failed(available_selection, cycle_haul)
                     sleep += random.randint(1, 5)
                     time.sleep(sleep)
                     self.last_gather = int(time.time())
@@ -806,12 +816,13 @@ class TroopManager:
                     payload["squad_requests[0][candidate_squad][carry_max]"] = str(total_carry)
                     if total_carry > 0:
                         payload["h"] = self.wrapper.last_h
-                        self.wrapper.get_api_action(
+                        if self.wrapper.get_api_action(
                             action="send_squads",
                             params={"screen": "scavenge_api"},
                             data=payload,
                             village_id=self.village_id,
-                        )
+                        ) is None:
+                            return self._gather_failed(selection, cycle_haul)
                         self.last_gather = int(time.time())
                         cycle_haul += scavenge_loot(selection, total_carry)
                         self.logger.info(f"Using troops for gather operation: {selection}")
