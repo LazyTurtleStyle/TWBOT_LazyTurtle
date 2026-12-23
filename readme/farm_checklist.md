@@ -28,4 +28,3 @@ these - it just won't farm, or it'll farm with the wrong assumptions.
 - [ ] **`farms.search_radius`** - max distance (fields) from the village to look for farms.
 - [ ] **`farms.find_player_owned`** - off by default; only enable if you actually want to
   farm player villages (skipped 23:00-08:00 either way).
-- [ ] **`village.scout_first`** (per-village) - should be on so the A step actually runs.

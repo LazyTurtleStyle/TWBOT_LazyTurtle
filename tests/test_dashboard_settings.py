@@ -72,7 +72,9 @@ def test_a_new_setting_shows_up_by_itself(world):
 def test_a_retired_setting_stays_away(world):
     config = world.config()
     config["units"]["manage_defence"] = False
+    config["village_template"]["scout_first"] = True
     world.write("config.json", config)
+    assert "scout_first" not in world.get("/farms").get_data(as_text=True)
     assert "manage_defence" not in world.get("/recruitment").get_data(as_text=True)
 
 

@@ -19,7 +19,7 @@ VILLAGE = "village_template."
 # Not settings: the bot's own version, and what villages differ in.
 NOT_SETTINGS = ("build", "villages")
 # Settings the bot no longer reads. Older configs still carry them.
-RETIRED = {VILLAGE + "evacuate_fragile_units_on_attack", VILLAGE + "support_others",
+RETIRED = {VILLAGE + "evacuate_fragile_units_on_attack", VILLAGE + "scout_first", VILLAGE + "support_others",
            VILLAGE + "support_others_factor", VILLAGE + "support_others_max_villages",
            VILLAGE + "request_support_on_attack", "units.manage_defence"}
 
@@ -148,8 +148,6 @@ def define():
               unit='days'),
         advanced("village_template.farm_enabled", "Farm from this village",
               "Off keeps this village's troops home. Scavenging and building go on."),
-        advanced("village_template.scout_first", "Scout before the first farm",
-              "No effect: the bot never reads it. A target without a recent report is always scouted first."),
         advanced("village_template.additional_farms", "Extra villages to farm",
               "Village numbers, separated by commas. Player villages listed here are farmed too."),
     ]),
