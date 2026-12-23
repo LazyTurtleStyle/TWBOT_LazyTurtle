@@ -290,3 +290,39 @@ def test_a_recycled_process_id_is_not_taken_for_the_bot(monkeypatch):
     monkeypatch.setattr(utils.os, "kill", lambda *a: pytest.fail("killed a stranger"))
     manager.stop()
     assert manager.is_running() is False
+
+
+# -- player farms ------------------------------------------------------------------
+
+TERMS = {"units": {"light": "100", "spy": 5, "axe": 0}, "interval_min": "120", "full_interval_min": "60",
+         "stop_on": "loss"}
+
+
+def post_farm(world, action, **more):
+    return world.web.post("/app/playerfarm/" + action, json=dict(TERMS, **more), headers=SAME).get_json()
+
+
+def test_a_player_farm_can_be_added_and_changed(world):
+    world.write("cache/villages/2.json", {"id": "2", "name": "Quiet", "location": [505, 500], "owner": "8",
+                                          "tribe": "0", "points": 1})
+    where = {"target_x": "505", "target_y": "500", "source_id": "1"}
+    entry = post_farm(world, "add", **where)["entry"]
+    assert entry["units"] == {"light": 100, "spy": 5} and entry["stop_on"] == "loss"
+    assert (entry["interval_min"], entry["full_interval_min"]) == (120, 60)
+    page = world.get("/farms").get_data(as_text=True)
+    assert "60 min after a full haul" in page and "stops on orange or red" in page
+    changed = post_farm(world, "change", id=entry["id"], full_interval_min="", stop_on="red")["entry"]
+    assert changed["full_interval_min"] is None and changed["stop_on"] == "red"
+    assert changed["target_id"] == "2"
+    assert "not on the list" in post_farm(world, "change", id="nope")["error"]
+    for wrong in ({"full_interval_min": "120"}, {"interval_min": "soon"}, {"stop_on": "blue"}, {"units": {}}):
+        assert post_farm(world, "change", **dict({"id": entry["id"]}, **wrong))["ok"] is False
+
+
+def test_a_player_farm_from_before_the_rules_is_shown(world):
+    world.write("cache/player_farms.json", {"commands": [{
+        "id": "old", "status": "active", "target_id": "2", "target_name": "Old", "target_x": 1, "target_y": 1,
+        "source_id": "1", "source_name": "One", "units": {"light": 35}, "interval_min": 60,
+        "totals": {"sends": 0, "loot": 0, "loss_cost": 0}}]})
+    page = world.get("/farms").get_data(as_text=True)
+    assert "every 60 min" in page and "stops on red or not worth it" in page

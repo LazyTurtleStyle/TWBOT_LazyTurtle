@@ -23,8 +23,7 @@ these - it just won't farm, or it'll farm with the wrong assumptions.
   (or missing) -> A (re-scout); older than `report_freshness_hours` but still within
   `report_max_age_hours` -> B (minimal); fresher than `report_freshness_hours` -> C
   (loot-exact, from report).
-- [ ] **`farms.min_points` / `farms.max_points`** - point range of villages to farm
-  (barbarians and player-owned alike, also gated by `farms.find_player_owned`).
+- [ ] **`farms.min_points` / `farms.max_points`** - point range of villages to farm.
 - [ ] **`farms.search_radius`** - max distance (fields) from the village to look for farms.
-- [ ] **`farms.find_player_owned`** - off by default; only enable if you actually want to
-  farm player villages (skipped 23:00-08:00 either way).
+- [ ] **Player villages** are not farmed here. Put the ones you know are empty on the
+  Player farms tab: you choose the troops, how often, and when it stops.

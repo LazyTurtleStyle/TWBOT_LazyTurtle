@@ -146,7 +146,6 @@
     "scavenge": true,
     "min_points": 0,
     "max_points": 5000,
-    "find_player_owned": false,
     "search_radius": 100,
     "default_away_time": 3600,
     "full_loot_away_time": 1800,

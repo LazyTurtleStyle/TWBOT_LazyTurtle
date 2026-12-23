@@ -14,6 +14,12 @@ hourly), and it stops itself the moment the reports say the player is back:
   out-earn the resource value of the dead troops
   (loot must exceed PROFIT_FACTOR x loss cost)
 
+That is the "worth" rule. A target can also stop at any loss at all ("loss"), or
+only when nothing comes back ("red"); see STOP_RULES.
+
+A target may have a second interval for after a full haul: the village still had
+more than the troops could carry, so it pays to come back sooner.
+
 A stopped target never resumes on its own - the user re-enables it from the
 dashboard once they know the village is clear again (auto-resume would mean
 repeatedly poking an active player).
@@ -36,6 +42,7 @@ import math
 import random
 import time
 
+from core.exceptions import FileNotFoundException, InvalidJSONException
 from core.filemanager import FileManager
 from core.notification import Notification
 from game import attack_scheduler
@@ -51,6 +58,13 @@ INTERVAL_JITTER = 0.10
 # A yellow report only passes when loot > PROFIT_FACTOR x the resource value
 # (wood+clay+iron recruit cost) of the troops that died.
 PROFIT_FACTOR = 2.0
+# When a target stops. Entries from before there was a choice use "worth".
+STOP_RULES = ("loss", "worth", "red")
+# A haul this close to what the troops can carry was a full one.
+FULL_HAUL = 0.95
+# What a unit carries when the world's own numbers are not cached yet.
+CARRY = {"spear": 25, "sword": 15, "axe": 10, "archer": 10, "light": 80,
+         "marcher": 50, "heavy": 50, "knight": 100}
 # Like the barb loop's player-owned rule: don't hit real players at night.
 NIGHT_SKIP_START, NIGHT_SKIP_END = 23, 8
 
@@ -101,6 +115,20 @@ def toggle_farm(farm_id, path=None):
                 c["eval_after"] = int(time.time())
                 c["reject_count"] = 0
             return c["status"]
+        return None
+    return _update(mut, path)
+
+
+def change_farm(farm_id, changes, path=None):
+    """Change the troops, the intervals or the stop rule of a target. The new
+    interval counts from the last attack. Returns the target, or None."""
+    def mut(commands):
+        for c in commands:
+            if c.get("id") == farm_id:
+                c.update({k: v for k, v in changes.items()
+                          if k in ("units", "interval_min", "full_interval_min", "stop_on")})
+                c.pop("next_due", None)
+                return dict(c)
         return None
     return _update(mut, path)
 
@@ -181,7 +209,35 @@ def suggest_light(hourly_total, interval_min, carry=LIGHT_CARRY_FALLBACK):
     return max(1, math.ceil(per_run / float(carry or LIGHT_CARRY_FALLBACK)))
 
 
-def classify_report(entry):
+def _count(units):
+    return sum(int(n or 0) for n in (units or {}).values())
+
+
+def is_full(entry, units):
+    """Whether the troops that came back could not have carried more. `units` is
+    what the target sends, for reports that do not list the troops."""
+    extra = entry.get("extra") or {}
+    try:
+        cached = (FileManager.load_json_file("cache/world/unit_info.json") or {}).get("carry")
+    except (InvalidJSONException, FileNotFoundException):
+        cached = None
+    carry = dict(CARRY, **(cached or {}))
+    losses = entry.get("losses") or {}
+    room = sum(float(carry.get(u) or 0) * max(0, int(n or 0) - int(losses.get(u, 0) or 0))
+               for u, n in (extra.get("units_sent") or units or {}).items())
+    return room > 0 and _count(extra.get("loot")) >= FULL_HAUL * room
+
+
+def interval_of(farm):
+    """Seconds until the next attack: the short interval while the last haul was
+    full, when the target has one."""
+    minutes = farm.get("interval_min") or DEFAULT_INTERVAL_MIN
+    if farm.get("last_full") and farm.get("full_interval_min"):
+        minutes = farm["full_interval_min"]
+    return int(minutes) * 60
+
+
+def classify_report(entry, stop_on="worth"):
     """Judge one of our attack/scout reports on a hit-list target.
 
     Returns (verdict, detail): verdict is 'ok' or 'stop'. Uses the parsed
@@ -194,11 +250,18 @@ def classify_report(entry):
                  if int(n or 0) > 0}
     loot = sum(int(v or 0) for v in (extra.get("loot") or {}).values())
 
+    if stop_on == "red":
+        if sent and all(int(losses.get(u, 0)) >= int(n) for u, n in sent.items()):
+            return "stop", "red report - the whole farm run died"
+        return "ok", None
     if defenders:
         return "stop", "defenders seen: %s" % (
             ", ".join("%s %d" % (u, n) for u, n in defenders.items()))
     if sent and all(int(losses.get(u, 0)) >= int(n) for u, n in sent.items()):
         return "stop", "red report - the whole farm run died"
+    if stop_on == "loss" and _count(losses):
+        return "stop", "troops lost: %s" % ", ".join(
+            "%s %s" % (u, n) for u, n in losses.items() if int(n or 0))
     wiped = [u for u, n in sent.items()
              if int(n) > 0 and int(losses.get(u, 0)) >= int(n)]
     if wiped:
@@ -248,7 +311,8 @@ class PlayerFarmManager:
         updates = {}
         totals = dict(farm.get("totals") or {"sends": 0, "loot": 0, "loss_cost": 0})
         for when, report_id, entry in sorted(relevant):
-            verdict, detail = classify_report(entry)
+            verdict, detail = classify_report(entry, farm.get("stop_on") or "worth")
+            full = is_full(entry, farm.get("units"))
             extra = entry.get("extra") or {}
             loot = sum(int(v or 0) for v in (extra.get("loot") or {}).values())
             cost = loss_cost(entry.get("losses"))
@@ -262,6 +326,7 @@ class PlayerFarmManager:
                 "losses": entry.get("losses") or {},
                 "loot": loot,
                 "loss_cost": cost,
+                "full": full,
                 "resources_left": extra.get("resources"),
             }
             updates["eval_after"] = when
@@ -272,6 +337,11 @@ class PlayerFarmManager:
         if not updates:
             return
         updates["totals"] = totals
+        if farm.get("full_interval_min") and farm.get("last_sent"):
+            # The report is in before the next attack: that one comes sooner
+            # after a full haul, or later again after a smaller one.
+            updates["last_full"] = full
+            updates["next_due"] = self._due(dict(farm, last_full=full), farm["last_sent"])
         if stop_reason:
             updates["status"] = "stopped"
             updates["stop_reason"] = stop_reason
@@ -289,6 +359,11 @@ class PlayerFarmManager:
                 if c.get("id") == farm.get("id"):
                     c.update(updates)
         _update(mut, self.path)
+
+    def _due(self, farm, sent_at):
+        jitter = float((self.config.get("farms") or {}).get(
+            "player_farm_jitter", INTERVAL_JITTER))
+        return int(sent_at) + int(interval_of(farm) * random.uniform(1 - jitter, 1 + jitter))
 
     # -- sending -------------------------------------------------------------
 
@@ -378,21 +453,18 @@ class PlayerFarmManager:
         sent = 0
         night = self._night_window()
         now = int(time.time())
-        jitter = float((self.config.get("farms") or {}).get(
-            "player_farm_jitter", INTERVAL_JITTER))
         for farm in farms:
             if farm.get("status") != "active":
                 continue
             self.evaluate(farm, reports)
             if farm.get("status") != "active":
                 continue
-            interval = int(farm.get("interval_min") or DEFAULT_INTERVAL_MIN) * 60
             # next_due carries the jittered schedule; entries from before the
             # jitter existed (or never-sent ones) fall back to the plain math.
             due = farm.get("next_due")
             if due is None:
                 last = int(farm.get("last_sent") or 0)
-                due = last + interval if last else now
+                due = last + interval_of(farm) if last else now
             if int(due) > now:
                 continue
             if night:
@@ -402,8 +474,7 @@ class PlayerFarmManager:
             ok, hard_error = self.send(farm)
             if ok:
                 sent += 1
-                next_due = now + int(interval * random.uniform(1 - jitter,
-                                                               1 + jitter))
+                next_due = self._due(farm, now)
 
                 def mut(commands):
                     for c in commands:

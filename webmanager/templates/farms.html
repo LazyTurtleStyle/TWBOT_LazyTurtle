@@ -115,17 +115,18 @@
 
 <div id="pane-players" style="display:none"><div class="stackv">
 {% call about() %}
-<p>A list of player villages you know are cleared. Each has its own sending village, troops and interval. The bot reads every report and stops a target, with a message to you, when a run dies, a kind of troops is wiped out, defenders show up, or the loot is no longer worth {{ playerfarms.profit_factor }} times the losses.</p>
-<p>A stopped target only goes on when you switch it on again. A target the game refuses to attack stops after two tries.</p>
+<p>For player villages you know are empty: somebody stopped playing, or you cleared them. You choose the troops and how often, and the bot repeats that attack.</p>
+<p>It can come back sooner after a full haul, because then there was more left to take. A haul is full when the troops that came back could not carry more. For every village you choose when it stops. It then only goes on when you switch it on again. Take a few scouts along: they show whether somebody is home.</p>
+<p>&ldquo;Not worth it&rdquo; means the loot is less than {{ playerfarms.profit_factor }} times what the lost troops cost. A village the game refuses to attack stops after two tries.</p>
 {% endcall %}
 {{ settings_block('players') }}
 <div class="card config-card">
-  <div class="card-header">Hit list</div>
+  <div class="card-header">Villages you attack again and again</div>
   <div class="card-body p-0">
     <table class="table table-sm table-striped mb-0">
       <thead><tr>
         <th>Status</th><th>Target</th><th>From</th><th>Troops</th>
-        <th>Every</th><th>Next run</th><th>Economy</th><th>Last report</th><th>Totals</th><th></th>
+        <th>How often</th><th>Next</th><th>Economy</th><th>Last report</th><th>Totals</th><th></th>
       </tr></thead>
       <tbody>
         {% for pf in playerfarms.farms %}
@@ -140,7 +141,8 @@
               {% if pf.distance %}&middot; {{ pf.distance }} fields{% endif %}</small></td>
           <td>{{ pf.source_name }}</td>
           <td><small>{% for u, n in pf.units.items() %}{{ u }} {{ n }}{{ ', ' if not loop.last }}{% endfor %}</small></td>
-          <td>{{ pf.interval_min }}m</td>
+          <td class="small" style="min-width:9.5rem">every {{ pf.interval_min }} min{% if pf.full_interval_min %}<br>{{ pf.full_interval_min }} min after a full haul{% endif %}
+            <span class="text-muted d-block">stops on {% for key, _, short in playerfarms.stops %}{{ short if key == pf.stop_on }}{% endfor %}</span></td>
           <td>
             {% if pf.status == 'active' %}
               {% if pf.due_now %}<span class="badge badge-warning">due</span>
@@ -160,7 +162,7 @@
           </td>
           <td class="small">
             {% if pf.last_report %}
-              <span class="badge badge-{{ 'success' if pf.last_report.verdict == 'ok' else 'danger' }}">{{ pf.last_report.verdict }}</span>
+              <span class="badge badge-{{ 'success' if pf.last_report.verdict == 'ok' else 'danger' }}">{{ pf.last_report.verdict }}</span>{% if pf.last_report.full %} <span class="badge badge-success">full</span>{% endif %}
               loot {{ pf.last_report.loot|comma }}
               {% if pf.last_report.loss_cost %}<span class="text-danger">−{{ pf.last_report.loss_cost|comma }} losses</span>{% endif %}
               <span class="text-muted pf-ago" data-ts="{{ pf.last_report.when }}"></span>
@@ -173,57 +175,40 @@
           <td class="text-right" style="white-space:nowrap">
             <button class="btn btn-sm btn-outline-{{ 'secondary' if pf.status == 'active' else 'success' }}"
               onclick="pfToggle('{{ pf.id }}')">{{ 'pause' if pf.status == 'active' else 're-enable' }}</button>
-            <button class="btn btn-sm btn-outline-danger" onclick="pfRemove('{{ pf.id }}')">&times;</button>
+            <button class="btn btn-sm" onclick='pfEdit({{ {'id': pf.id, 'name': pf.target_name, 'x': pf.target_x, 'y': pf.target_y, 'source': pf.source_id, 'units': pf.units, 'interval': pf.interval_min, 'full': pf.full_interval_min, 'stop': pf.stop_on}|tojson }})'>change</button>
+            <button class="btn btn-sm btn-outline-danger" onclick="pfRemove('{{ pf.id }}')" aria-label="Remove {{ pf.target_name }}">&times;</button>
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="9" class="text-muted">Hit list is empty, add a cleared village below.</td></tr>
+        <tr><td colspan="10" class="text-muted">Nothing here yet. Add a village you know is empty below.</td></tr>
         {% endfor %}
       </tbody>
     </table>
   </div>
 </div>
 
-<div class="card config-card">
-  <div class="card-header">Add a target</div>
-  <div class="card-body pb-3">
-    <div class="form-row align-items-end">
-      <div class="form-group col-3 col-md-1">
-        <label class="small mb-1">X</label>
-        <input type="number" class="form-control form-control-sm" id="pf-tx">
-      </div>
-      <div class="form-group col-3 col-md-1">
-        <label class="small mb-1">Y</label>
-        <input type="number" class="form-control form-control-sm" id="pf-ty">
-      </div>
-      <div class="form-group col-6 col-md-3">
-        <label class="small mb-1">Send from</label>
-        <select class="form-control form-control-sm" id="pf-source">
-          {% for v in playerfarms.villages %}
-          <option value="{{ v.id }}" data-coords="{{ v.coords|tojson if v.coords else '' }}"
-            data-home='{{ v.home|tojson }}'>{{ v.name }}
-            {%- if v.coords %} ({{ v.coords[0] }}|{{ v.coords[1] }}){% endif %}</option>
-          {% endfor %}
-        </select>
-      </div>
-      <div class="form-group col-6 col-md-2">
-        <label class="small mb-1">Every (minutes)</label>
-        <input type="number" class="form-control form-control-sm" id="pf-interval" min="15" max="1440"
-          value="{{ playerfarms.default_interval_min }}">
-      </div>
-    </div>
-    <div class="form-row">
-      {% for u in playerfarms.form_units %}
-      <div class="form-group col-4 col-md-1">
-        <label class="small mb-1">{{ u }} <small class="text-muted pf-home" data-unit="{{ u }}"></small></label>
-        <input type="number" class="form-control form-control-sm pf-unit" data-unit="{{ u }}" min="0"
-          value="{{ playerfarms.default_units.get(u, 0) }}">
-      </div>
-      {% endfor %}
-    </div>
-    <small class="text-muted d-block mb-2">Tip: keep a spy in every run, a surviving spy shows the
-      defender's troops and remaining resources, which is exactly what the auto-stop judges.</small>
-
+<section class="feature" id="pf-form"><header><div><h2 id="pf-title">Add a village</h2><p>Type the coordinates. Your nearest village is chosen for you.</p></div></header>
+  <div class="srows">
+    <div class="srow"><div class="sl"><label for="pf-tx">Coordinates</label></div>
+      <div class="sc" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><input inputmode="numeric" id="pf-tx" placeholder="X" aria-label="X"><input inputmode="numeric" id="pf-ty" placeholder="Y" aria-label="Y"></div></div>
+    <div class="srow"><div class="sl"><label for="pf-source">Send from</label></div>
+      <div class="sc"><select id="pf-source">
+        {% for v in playerfarms.villages %}
+        <option value="{{ v.id }}" data-coords="{{ v.coords|tojson if v.coords else '' }}" data-home='{{ v.home|tojson }}'>{{ v.name }}
+          {%- if v.coords %} ({{ v.coords[0] }}|{{ v.coords[1] }}){% endif %}</option>
+        {% endfor %}</select></div></div>
+    <div class="srow" style="grid-template-columns:minmax(0,1fr)"><div class="sl"><label>Troops per attack</label><p>Exactly these go every time. When they are not all home, the bot waits. Behind each: how many are home now.</p></div>
+      <div class="sc" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px">
+        {% for u in playerfarms.form_units %}<label style="font-weight:400;font-size:14px;margin:0">{{ u }} <small class="text-muted pf-home" data-unit="{{ u }}"></small>
+          <input inputmode="numeric" class="pf-unit" data-unit="{{ u }}" value="{{ playerfarms.default_units.get(u, 0) }}"></label>{% endfor %}</div></div>
+    <div class="srow"><div class="sl"><label for="pf-interval">Attack every</label><p>From 15 to 1440 minutes. The bot varies it a little.</p></div>
+      <div class="sc"><span class="inp"><input inputmode="numeric" id="pf-interval" value="{{ playerfarms.default_interval_min }}"><em>minutes</em></span></div></div>
+    <div class="srow"><div class="sl"><label for="pf-full">After a full haul, every</label><p>Leave it empty to always use the interval above.</p></div>
+      <div class="sc"><span class="inp"><input inputmode="numeric" id="pf-full" placeholder="same"><em>minutes</em></span></div></div>
+    <div class="srow"><div class="sl"><label for="pf-stop">Stop when the report is</label><p>Orange is any loss at all, red means nothing came back. The first two also stop when somebody is home. You see it on the Overview, and on Telegram when <a href="/settings?find=notifications.notify_farm">that message</a> is on.</p></div>
+      <div class="sc"><select id="pf-stop">{% for key, label, _ in playerfarms.stops %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div></div>
+  </div>
+  <div style="padding:14px 18px">
     <div class="card bg-transparent border mb-2">
       <div class="card-body py-2">
         <strong class="small">Production calculator,</strong>
@@ -243,10 +228,10 @@
       </div>
     </div>
 
-    <div class="text-danger small mb-2" id="pf-error"></div>
-    <button class="btn btn-sm btn-primary" onclick="pfAdd()">Add to hit list</button>
+    <div class="flex" style="flex-wrap:wrap"><button type="button" class="btn btn-ember" id="pf-save" onclick="pfSave()">Add this village</button>
+      <button type="button" class="btn" id="pf-cancel" onclick="pfReset()" hidden>Cancel</button></div>
   </div>
-</div>
+</section>
 </div></div>
 
 {% set sh = farms.shaper %}
@@ -423,33 +408,41 @@
     if ($('#pf-lvl-wood').val()) pfEstimateManual(); else pfEstimateFromCoords();
   });
 
-  function pfAdd() {
+  var pfEditing = null;
+  function pfSave() {
     var units = {};
     $('.pf-unit').each(function () {
       var n = parseInt($(this).val(), 10) || 0;
       if (n > 0) units[$(this).data('unit')] = n;
     });
-    $.ajax({
-      url: '/app/playerfarm/add', method: 'POST', contentType: 'application/json',
-      data: JSON.stringify({
-        target_x: $('#pf-tx').val(), target_y: $('#pf-ty').val(),
-        source_id: $('#pf-source').val(),
-        interval_min: $('#pf-interval').val(), units: units,
-      }),
-    }).done(function (res) {
-      if (!res.ok) { $('#pf-error').text(res.error || 'failed'); return; }
+    var terms = {units: units, interval_min: $('#pf-interval').val(),
+      full_interval_min: $('#pf-full').val(), stop_on: $('#pf-stop').val()};
+    if (pfEditing) terms.id = pfEditing;
+    else $.extend(terms, {target_x: $('#pf-tx').val(), target_y: $('#pf-ty').val(), source_id: $('#pf-source').val()});
+    ui.post('/app/playerfarm/' + (pfEditing ? 'change' : 'add'), terms).then(function () {
       location.hash = '#players'; location.reload();
-    }).fail(function () { $('#pf-error').text('request failed'); });
+    }).catch(function (e) { ui.toast('Not saved: ' + e.message, true); });
   }
+  function pfEdit(farm) {
+    pfEditing = farm.id;
+    $('#pf-title').text('Change ' + farm.name);
+    $('#pf-tx').val(farm.x); $('#pf-ty').val(farm.y); $('#pf-source').val(farm.source);
+    $('#pf-tx, #pf-ty, #pf-source').prop('disabled', true);
+    $('.pf-unit').each(function () { $(this).val(farm.units[$(this).data('unit')] || 0); });
+    $('#pf-interval').val(farm.interval); $('#pf-full').val(farm.full || ''); $('#pf-stop').val(farm.stop);
+    $('#pf-save').text('Save changes'); $('#pf-cancel').prop('hidden', false);
+    pfHomeCounts(); pfEstimateFromCoords();
+    document.getElementById('pf-form').scrollIntoView();
+  }
+  function pfReset() { location.hash = '#players'; location.reload(); }
   function pfToggle(id) {
     $.getJSON('/app/playerfarm/toggle?id=' + encodeURIComponent(id), function () {
       location.hash = '#players'; location.reload();
     });
   }
   function pfRemove(id) {
-    if (!confirm('Remove this target from the hit list?')) return;
-    $.getJSON('/app/playerfarm/remove?id=' + encodeURIComponent(id), function () {
-      location.hash = '#players'; location.reload();
+    ui.ask('Remove this village?', 'The bot stops attacking it. Troops that are already out come home.', 'Remove', true).then(function (yes) {
+      if (yes) $.getJSON('/app/playerfarm/remove?id=' + encodeURIComponent(id), pfReset);
     });
   }
 </script>

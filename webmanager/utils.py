@@ -2086,7 +2086,47 @@ class DataReader:
         return playerfarm.load_farms(path=DataReader.playerfarm_path())
 
     @staticmethod
-    def playerfarm_add(target_x, target_y, source_id, units, interval_min):
+    def playerfarm_terms(units, interval_min, full_interval_min=None, stop_on=None):
+        """How a target is farmed, checked: (terms, error_message)."""
+        def minutes(value):
+            return max(15, min(24 * 60, int(float(value))))
+        try:
+            interval = minutes(interval_min)
+            full = minutes(full_interval_min) if str(full_interval_min or "").strip() else None
+        except (TypeError, ValueError, OverflowError):
+            return None, "invalid numbers in the form"
+        if full is not None and full >= interval:
+            return None, "after a full haul it has to be sooner than the normal interval"
+        stop_on = stop_on or "loss"
+        if stop_on not in playerfarm.STOP_RULES:
+            return None, "unknown stop rule"
+        selected = {}
+        for unit, count in (units or {}).items():
+            try:
+                count = int(count)
+            except (TypeError, ValueError):
+                continue
+            if count > 0:
+                selected[str(unit)] = count
+        if not selected:
+            return None, "no units selected"
+        return {"units": selected, "interval_min": interval,
+                "full_interval_min": full, "stop_on": stop_on}, None
+
+    @staticmethod
+    def playerfarm_change(farm_id, **terms):
+        """Change how a target is farmed. Returns (entry, error_message)."""
+        if playerfarm is None:
+            return None, "player-farm engine unavailable"
+        terms, error = DataReader.playerfarm_terms(**terms)
+        if error:
+            return None, error
+        entry = playerfarm.change_farm(str(farm_id), terms, path=DataReader.playerfarm_path())
+        return entry, None if entry else "that target is not on the list any more"
+
+    @staticmethod
+    def playerfarm_add(target_x, target_y, source_id, units, interval_min,
+                       full_interval_min=None, stop_on=None):
         """Add a village to the player-farm hit list. The target must be known
         in the map cache (that is where its id for report matching comes from).
         Returns (entry, error_message)."""
@@ -2101,21 +2141,11 @@ class DataReader:
             return None, "unknown source village"
         try:
             tx, ty = int(target_x), int(target_y)
-            interval_min = int(float(interval_min))
         except (TypeError, ValueError):
-            return None, "invalid numbers in the form"
-        interval_min = max(15, min(24 * 60, interval_min))
-
-        selected = {}
-        for unit, count in (units or {}).items():
-            try:
-                count = int(count)
-            except (TypeError, ValueError):
-                continue
-            if count > 0:
-                selected[str(unit)] = count
-        if not selected:
-            return None, "no units selected"
+            return None, "fill in the coordinates of the village"
+        terms, error = DataReader.playerfarm_terms(units, interval_min, full_interval_min, stop_on)
+        if error:
+            return None, error
 
         target = None
         for v in DataReader.cache_grab("villages").values():
@@ -2147,11 +2177,10 @@ class DataReader:
             "target_owner": target.get("owner"),
             "source_id": source_id,
             "source_name": origin.get("name") or pub.get("name") or source_id,
-            "units": selected,
-            "interval_min": interval_min,
             "distance": distance,
             "last_sent": None,
         }
+        entry.update(terms)
         playerfarm.add_farm(entry, path=DataReader.playerfarm_path())
         return entry, None
 
@@ -4995,8 +5024,12 @@ class PlayerFarmOverview:
     """
 
     FORM_UNITS = ["spear", "sword", "axe", "spy", "light", "marcher", "heavy"]
-    DEFAULT_UNITS = {"light": 35, "spy": 1}
-    DEFAULT_INTERVAL_MIN = 60
+    DEFAULT_UNITS = {"light": 100, "spy": 5}
+    DEFAULT_INTERVAL_MIN = 120
+    # (rule, on the form, in the list)
+    STOPS = (("loss", "Orange or red", "orange or red"),
+             ("worth", "Red, or not worth it", "red or not worth it"),
+             ("red", "Only red", "only red"))
 
     @classmethod
     def build(cls, data):
@@ -5026,7 +5059,9 @@ class PlayerFarmOverview:
             interval_min = int(f.get("interval_min") or cls.DEFAULT_INTERVAL_MIN)
             last_sent = int(f.get("last_sent") or 0)
             if not f.get("next_due"):  # pre-jitter entries / never sent
-                f["next_due"] = (last_sent + interval_min * 60) if last_sent else now
+                f["next_due"] = (last_sent + playerfarm.interval_of(f)) if last_sent else now
+            f["stop_on"] = f.get("stop_on") or "worth"
+            f.setdefault("full_interval_min", None)
             f["due_now"] = f["status"] == "active" and int(f["next_due"]) <= now
             # Target economy from the newest scout intel: hourly production,
             # what's estimated to be inside right now, and the light cavalry
@@ -5052,6 +5087,7 @@ class PlayerFarmOverview:
             "farms": farms,
             "villages": villages,
             "form_units": cls.FORM_UNITS,
+            "stops": cls.STOPS,
             "default_units": cls.DEFAULT_UNITS,
             "default_interval_min": cls.DEFAULT_INTERVAL_MIN,
             "enabled": bool(config.get("player_farm", True)),

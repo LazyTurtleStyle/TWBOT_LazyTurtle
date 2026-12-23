@@ -1724,7 +1724,22 @@ def playerfarm_add():
         source_id=body.get("source_id"),
         units=body.get("units") or {},
         interval_min=body.get("interval_min"),
+        full_interval_min=body.get("full_interval_min"),
+        stop_on=body.get("stop_on"),
     )
+    if error:
+        return jsonify({"ok": False, "error": error})
+    return jsonify({"ok": True, "entry": entry})
+
+
+@app.route('/app/playerfarm/change', methods=['POST'])
+def playerfarm_change():
+    """Change a target on the list. Expects JSON: id, and units, interval_min,
+    full_interval_min and stop_on as they have to be from now on."""
+    body = request.get_json(silent=True) or {}
+    entry, error = DataReader.playerfarm_change(
+        body.get("id"), units=body.get("units") or {}, interval_min=body.get("interval_min"),
+        full_interval_min=body.get("full_interval_min"), stop_on=body.get("stop_on"))
     if error:
         return jsonify({"ok": False, "error": error})
     return jsonify({"ok": True, "entry": entry})

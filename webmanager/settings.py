@@ -19,7 +19,8 @@ VILLAGE = "village_template."
 # Not settings: the bot's own version, and what villages differ in.
 NOT_SETTINGS = ("build", "villages")
 # Settings the bot no longer reads. Older configs still carry them.
-RETIRED = {VILLAGE + "evacuate_fragile_units_on_attack", VILLAGE + "scout_first", VILLAGE + "support_others",
+RETIRED = {"farms.find_player_owned", VILLAGE + "scout_first",
+           VILLAGE + "evacuate_fragile_units_on_attack", VILLAGE + "support_others",
            VILLAGE + "support_others_factor", VILLAGE + "support_others_max_villages",
            VILLAGE + "request_support_on_attack", "units.manage_defence"}
 
@@ -113,8 +114,6 @@ def define():
               unit='points'),
         advanced("farms.attack_higher_points", "Also farm villages bigger than your own",
               "Off: a target that is as big as the sending village, or bigger, is skipped."),
-        advanced("farms.find_player_owned", "Farm player villages too",
-              "No effect: the bot never reads it. Use the Player farms tab, or extra villages to farm below."),
         advanced("farms.minimal_loss_tolerance", "Skip a farm that would cost this many troops",
               "A number of troops, not a percentage. 0.5 means: skip it when the wall is expected to kill half a unit or more.",
               unit='troops'),
