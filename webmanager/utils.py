@@ -21,6 +21,11 @@ from game.attack import parse_template_troops
 from game.events import ANVIL_PROFILES
 
 try:
+    from webmanager import settings as setting_list
+except ImportError:
+    import settings as setting_list
+
+try:
     from game import csnipe
 except Exception:  # pragma: no cover - dashboard still works without c-snipe
     csnipe = None
@@ -2369,19 +2374,6 @@ class DataReader:
         return eco, None
 
     @staticmethod
-    def example_village_template():
-        """Default village_template from config.example.json. Used to backfill
-        settings keys added after a world's config.json was first written (e.g.
-        new scavenge options) so they still render in the dashboard before the
-        bot's next config merge persists them."""
-        path = os.path.join(os.path.dirname(__file__), "..", "config.example.json")
-        try:
-            with open(path, "r") as f:
-                return (json.load(f) or {}).get("village_template", {}) or {}
-        except Exception:
-            return {}
-
-    @staticmethod
     def setting_value(parameter, value):
         """What was typed for a setting, as the type config.example.json gives it.
 
@@ -2392,16 +2384,18 @@ class DataReader:
         """
         if not parameter or value is None:
             raise BadSetting("nothing to save")
-        example = DataReader._example_config()
-        known = True
-        for step in parameter.split("."):
-            if not isinstance(example, dict) or step not in example:
-                example, known = None, False
-                break
-            example = example[step]
+        setting = setting_list.SETTINGS.get(parameter)
+        missing = object()
+        example = setting.default if setting else setting_list.lookup(
+            setting_list.example(), parameter, missing)
+        known = example is not missing
+        if not known:
+            example = None
+        kind = setting.kind if setting else ""
 
         def bad(needs):
-            return BadSetting("%s %s, not %r" % (parameter, needs, value))
+            return BadSetting("%s %s, not %r" % (
+                setting.name if setting else parameter, needs, value))
 
         text = str(value).strip()
         if isinstance(example, str):
@@ -2410,12 +2404,14 @@ class DataReader:
             if text == "false" and parameter in ("village_template.building",
                                                  "village_template.units"):
                 return False    # the "Off" choice
+            if setting and setting.options and text not in [o for o, _ in setting.options]:
+                raise bad("is one of a list")
             return str(value)
-        if parameter in ("farms.template_minimal_troops", "farms.night_farm.minimal"):
+        if kind == "troops":
             try:
                 return parse_template_troops(value)
             except ValueError as e:
-                raise BadSetting("%s: %s" % (parameter, e))
+                raise BadSetting("%s: %s" % (setting.name, e))
 
         try:
             parsed = json.loads(text, parse_constant=_finite)
@@ -2424,11 +2420,17 @@ class DataReader:
         except ValueError:
             parsed = None
             if example is None:
+                if text and kind in ("number", "maybe"):
+                    raise bad("needs a number" if kind == "number" else "is yes or no")
                 if text.lower() in ("nan", "infinity", "-infinity") or \
                         re.match(r"^-?[\d.]+e\d+$", text, re.I):
                     raise bad("needs a normal number")
                 return None if known and not text else value
         if example is None:
+            if kind == "number" and (isinstance(parsed, bool) or not isinstance(parsed, (int, float))):
+                raise bad("needs a number")
+            if kind == "maybe" and not (parsed is None or isinstance(parsed, bool)):
+                raise bad("is yes or no")
             return parsed
         if isinstance(example, bool):
             if not isinstance(parsed, bool):
@@ -2436,9 +2438,15 @@ class DataReader:
         elif isinstance(example, (int, float)):
             if isinstance(parsed, bool) or not isinstance(parsed, (int, float)):
                 raise bad("needs a number")
+            if setting and setting.options and parsed not in [o for o, _ in setting.options]:
+                raise bad("is one of a list")
         elif isinstance(example, dict):
             if not isinstance(parsed, dict):
                 raise bad("needs a set of names and values")
+            if kind == "three" and not all(
+                    isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0
+                    for n in parsed.values()):
+                raise bad("needs three numbers")
         elif isinstance(example, list):
             if parsed is None or not isinstance(parsed, list):
                 if text.startswith(("[", "{")):
@@ -2451,12 +2459,27 @@ class DataReader:
         return parsed
 
     @staticmethod
-    def _example_config():
-        try:
-            with open(os.path.join(DataReader.project_root(), "config.example.json")) as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
+    def template_set(parameter, value, everyone=False):
+        """Save a setting for all villages.
+
+        Villages that were changed on purpose keep their own value, unless
+        `everyone` makes them all the same. A village without the setting gets
+        it as well: the bot does not look at the template by itself.
+        """
+        name = parameter[len(setting_list.VILLAGE):]
+        value = DataReader.setting_value(parameter, value)
+
+        def change(config):
+            template = config.setdefault("village_template", collections.OrderedDict())
+            setting = setting_list.SETTINGS.get(parameter)
+            before = template.get(name, setting.default if setting else None)
+            for own in (config.get("villages") or {}).values():
+                if everyone or own.get(name, before) == before:
+                    own[name] = value
+            template[name] = value
+
+        DataReader._config_update(change)
+        return True
 
     @staticmethod
     def config_set(parameter, value):
@@ -3149,6 +3172,14 @@ class DataReader:
             return session_data
         except (OSError, ValueError, AttributeError):
             return {"raw": "", "endpoint": "None", "server": "None", "world": "None"}
+
+    @staticmethod
+    def session_pasted():
+        """When a cookie was last pasted here (unix seconds), or None."""
+        try:
+            return int(os.path.getmtime(DataReader.data_path("cache", "cookies.txt")))
+        except OSError:
+            return None
 
     @staticmethod
     def parse_cookie_string(raw):
