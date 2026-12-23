@@ -110,7 +110,6 @@
     "upgrade": true,
     "default": "basic",
     "batch_size": 25,
-    "manage_defence": false,
     "remove_manual_queued": false,
     "randomize_unit_queue": true
   },
@@ -141,10 +140,6 @@
     "scavenge_unlock_hq_3": 8,
     "scavenge_unlock_hq_4": 15,
     "snobs": 0,
-    "support_others": false,
-    "support_others_factor": 0.25,
-    "support_others_max_villages": 2,
-    "request_support_on_attack": false,
     "flag_type": 1
   },
   "farms": {

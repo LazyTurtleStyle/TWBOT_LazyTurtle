@@ -26,8 +26,6 @@ They might think your village is an easy target but with the right parameters se
 Whenever an incoming attack is detected the bot will stop the farming process and automatically set the highest "defence bonus" flag.
 Attacks you tag with the dodge trigger (default `DODGE THIS`) are dodged: everything at home leaves just before the hit and comes back seconds after it. See the Dodge tab on the Defense page.
 
-If the bot also has the "manage_defence" option enabled it will send defensive units as support.
-This part can be configured per village
 
 ### Mid/Late game
 Once you have reached the stage where the snob is built you can set the snob parameter on the village to 1.

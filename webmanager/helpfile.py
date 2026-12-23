@@ -95,7 +95,6 @@ help_file = {
     'units.upgrade': 'Automatically upgrade units (only for level 1-3, 1-10 smith systems)',
     'units.default': 'The default template for unit creation (templates/troops)',
     'units.batch_size': 'The amount of units to attempt to create in a single run, increase this in late-game',
-    'units.manage_defence': 'Manage defence between villages (experimental)',
     'units.remove_manual_queued': 'Remove manual queued recruitment entries',
     'units.randomize_unit_queue': 'Randomize unit queue, allows a more wide variety in units',
     'farms': 'Automatic farming of nearby (barbarian) villages',
@@ -209,10 +208,6 @@ help_file = {
     'village.scavenge_unlock_hq_3': 'Headquarters level at which scavenge option 3 should be unlocked (default 8).',
     'village.scavenge_unlock_hq_4': 'Headquarters level at which scavenge option 4 should be unlocked (default 15, costly, so wait until the warehouse can hold it).',
     'village.snobs': 'The amount of snobs to create in the current village',
-    'village.support_others': 'Allows the sending of automatic support',
-    'village.support_others_factor': 'Factor of units to use in support operation (only defensive ones)',
-    'village.support_others_max_villages': 'The max amount of villages to send support to (total 2 * 25% of troops)',
-    'village.request_support_on_attack': 'Allows automatic requesting of support units'
 }
 buildings = ["main", "barracks", "stable", "watchtower", "smith", "garage", "place", "statue", "market", "wood",
              "stone", "iron", "farm", "hide", "wall", "snob", "church"]
@@ -357,7 +352,7 @@ config_groups = {
     'units': [
         ('Recruitment', ['recruit', 'default', 'batch_size', 'randomize_unit_queue',
                          'remove_manual_queued']),
-        ('Upgrades & defence', ['upgrade', 'manage_defence']),
+        ('Upgrades', ['upgrade']),
     ],
     'farms': [
         ('Master switch', ['farm']),
@@ -407,9 +402,6 @@ config_groups = {
                        'scavenge_unlock_enabled', 'prioritize_scavenge_unlock',
                        'scavenge_unlock_hq_1', 'scavenge_unlock_hq_2',
                        'scavenge_unlock_hq_3', 'scavenge_unlock_hq_4']),
-        ('Defence & support', ['support_others',
-                              'support_others_factor', 'support_others_max_villages',
-                              'request_support_on_attack']),
         ('Flags', ['flag_type']),
         ('Premium', ['trade_for_premium', 'premium_sell']),
     ],

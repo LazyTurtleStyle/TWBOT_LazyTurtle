@@ -186,13 +186,6 @@ class Village:
             self.def_man = DefenceManager(
                 wrapper=self.wrapper, village_id=self.village_id
             )
-        # The map is only built later (farming), so keep re-wiring it until it
-        # exists instead of copying the None once at creation time.
-        if not self.def_man.map and self.area:
-            self.def_man.map = self.area
-
-        if not self.def_man.units and self.units:
-            self.def_man.units = self.units
 
     def setup_defence_manager(self, data):
         """
@@ -202,25 +195,7 @@ class Village:
         # pass decides them for every village at once (game/flags.py, driven by
         # the Flags page). This village's own flag_type is still read - as the
         # fallback for a village no plan row matches - but it is read there.
-        self.def_man.support_factor = self.get_village_config(
-            self.village_id, "support_others_factor", default=0.25
-        )
-        self.def_man.support_max_villages = self.get_village_config(
-            self.village_id, "support_others_max_villages", default=2
-        )
-
-        self.def_man.allow_support_send = self.get_village_config(
-            self.village_id, parameter="support_others", default=False
-        )
-        self.def_man.allow_support_recv = self.get_village_config(
-            self.village_id, parameter="request_support_on_attack", default=False
-        )
-        self.def_man.update(
-            data.text,
-            with_defence=self.get_config(
-                section="units", parameter="manage_defence", default=False
-            ),
-        )
+        self.def_man.update(data.text)
         if self.def_man.under_attack and not self.last_attack:
             self.logger.warning("Village under attack!")
             self.wrapper.reporter.report(
@@ -1200,8 +1175,6 @@ class Village:
                 and self.get_village_config(vid, parameter="trade_for_premium",
                                             default=False)):
             return "premium trading"
-        if self.get_config(section="units", parameter="manage_defence", default=False):
-            return "defence"
         return None
 
     def run_light(self, config, row):

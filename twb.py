@@ -1624,7 +1624,6 @@ class TWB:
             self.villages.append(Village(wrapper=self.wrapper, village_id=vid))
         # setup additional builder
         rm = None
-        defense_states = {}
         if config["bot"].get("incoming_check", True):
             poller_thread = threading.Thread(
                 target=self.incoming_poller, args=(config,), daemon=True
@@ -1916,17 +1915,6 @@ class TWB:
                         # watchdog sees progress instead of one silent gap.
                         self.heartbeat()
 
-                        if (
-                                village.get_config(
-                                    section="units", parameter="manage_defence", default=False
-                                )
-                                and village.def_man
-                        ):
-                            defense_states[village.village_id] = (
-                                village.def_man.under_attack
-                                if village.def_man.allow_support_recv
-                                else False
-                            )
                         self.failed_cycles.pop(village.village_id, None)
                     except Exception as exc:
                         # One village that cannot be read or trips over
@@ -1938,14 +1926,6 @@ class TWB:
                         errors[village.village_id] = str(exc) or type(exc).__name__
                     village_number += 1
                 self.report_failing_villages(errors)
-
-                if len(defense_states) and config["farms"]["farm"]:
-                    for village in self.villages:
-                        if not village.def_man:
-                            # Unmanaged, or not opened yet: nobody to tell.
-                            continue
-                        print("Syncing attack states")
-                        village.def_man.my_other_villages = defense_states
 
                 if not config.get("farms", {}).get("player_farm_priority", True):
                     self.run_player_farms(config)

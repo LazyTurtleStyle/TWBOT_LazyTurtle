@@ -222,9 +222,6 @@ def test_anything_that_works_inside_the_village_is_a_reason():
     cfg = config()
     cfg["market"]["auto_trade"] = True
     assert reason(cfg) == "market trading"
-    cfg = config()
-    cfg["units"]["manage_defence"] = True
-    assert reason(cfg) == "defence"
 
 
 def test_a_pending_scavenge_unlock_is_a_reason():
