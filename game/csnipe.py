@@ -422,6 +422,71 @@ def _is_game_page(res):
         return False
 
 
+def _refresh_cookies(wrapper):
+    """Take over a session that was renewed while this runner was busy."""
+    session = FileManager.load_json_file("cache/session.json")
+    if session and session.get("cookies") and getattr(wrapper, "web", None) is not None:
+        wrapper.web.cookies.update(session["cookies"])
+
+
+def recall(wrapper, village_id, command_id, cancel_url, tries=3, pause=1.0):
+    """Cancel one of our commands and make sure the game did it.
+
+    A cancel request answers with a page whatever happens, also with a captcha
+    or the login page, so the answer alone proves nothing. The command's own
+    page does: as long as it still offers to cancel, it is still walking -
+    unless the game has by then answered two cancels the normal way, with a
+    fresh link the second time; then the page is what is misleading.
+    Returns the server ms of the cancel, or None when it did not get through."""
+    info_url = ("game.php?village=%s&screen=info_command&id=%s&type=own"
+                % (village_id, command_id)) if command_id else None
+    answered = None
+    attempt = 0
+    while attempt < tries:
+        if attempt and not answered:
+            time.sleep(pause)
+        attempt += 1
+        if not cancel_url and info_url:
+            page = wrapper.get_url(info_url)
+            cancel_url = _extract_cancel_url(page.text) if _is_game_page(page) else None
+        if not cancel_url:
+            _refresh_cookies(wrapper)
+            continue
+        asked = time.time() * 1000.0
+        res = wrapper.get_url(cancel_url)
+        reached = _is_game_page(res)
+        if reached:
+            state = Extractor.game_state(res) or {}
+            asked = float(state.get("time_generated") or asked)
+        elif res is not None:
+            _refresh_cookies(wrapper)       # a captcha or login page: not done
+            continue
+        page = wrapper.get_url(info_url) if info_url else None
+        if _is_game_page(page):
+            # No answer at all (res None) may still have been carried out, and
+            # then the link is gone as well.
+            cancel_url = _extract_cancel_url(page.text)
+            if cancel_url is None or (reached and answered):
+                return answered or asked
+            if reached:
+                answered, tries = asked, max(tries, attempt + 1)
+        elif reached:
+            return answered or asked
+    return None
+
+
+def recall_or_keep_trying(wrapper, village_id, command_id, cancel_url, send_ms, what):
+    """recall(), and when it does not get through leave it to the recall runner.
+    Returns the words for the result."""
+    from game import recalls
+    if recall(wrapper, village_id, command_id, cancel_url):
+        return "recalled"
+    if not (command_id or cancel_url):
+        return "could NOT be recalled, it is walking"
+    recalls.add(village_id, command_id, cancel_url, send_ms, what)
+    return "NOT recalled yet, still trying"
+
+
 def _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
                      expected_arrival_ms, known=(), before=None, first=False):
     """Find our just-sent command and return (command_id, arrival_ms, cancel_url).
@@ -476,6 +541,12 @@ def _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
 
 
 # -- execution ---------------------------------------------------------------
+
+def _describe(snipe):
+    """A snipe's command in the words of a message."""
+    return "the troops of village %s to %s|%s" % (
+        snipe.get("village_id"), snipe.get("target_x"), snipe.get("target_y"))
+
 
 def _cancel_window_ms():
     config = FileManager.load_json_file(WORLD_CONFIG_CACHE) or {}
@@ -549,7 +620,8 @@ def _probe_send_bias(wrapper, clock, sid, village_id, tx, ty, units, path,
             probes.add(probe_id)
         cancelled_at = clock.server_now_ms()
         if cancel_url:
-            wrapper.get_url(cancel_url)
+            recall_or_keep_trying(wrapper, village_id, probe_id, cancel_url, aim,
+                                  "a cancel-snipe's test unit")
             # a cancelled probe walks home for as long as it was under way
             home_ms = max(home_ms, cancelled_at + (cancelled_at - aim) + 3000)
         elif ok:
@@ -757,14 +829,16 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             # snipe must never leave the village's defence walking to a barb.
             # Pull it back if it is there; the cancel window is minutes wide
             # and we are inside it by seconds.
-            _, _, stray_url = _locate_outgoing(
+            stray_id, _, stray_url = _locate_outgoing(
                 wrapper, clock, village_id, snipe.get("target_x"),
                 snipe.get("target_y"), send_target + duration * 1000,
                 known=recorded_ids() | attempts)
-            recalled = bool(stray_url) and wrapper.get_url(stray_url) is not None
-            return _finish(sid, "failed", "%s%s" % (
-                msg, " - the command it made has been recalled" if recalled
-                else ""), path=path)
+            stray = ""
+            if stray_url:
+                stray = " - the command it made: " + recall_or_keep_trying(
+                    wrapper, village_id, stray_id, stray_url, send_target,
+                    _describe(snipe))
+            return _finish(sid, "failed", msg + stray, path=path)
 
         # Measure the true send moment: the outgoing command's millisecond arrival
         # minus the (whole-second) server travel duration. Falls back to the aimed
@@ -817,7 +891,9 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             attempt >= MAX_SEND_ATTEMPTS and _others_waiting(sid, path))
         if stop:
             if before_hit:
-                if wrapper.get_url(cancel_url) is None:
+                if not recall(wrapper, village_id, command_id, cancel_url):
+                    recall_or_keep_trying(wrapper, village_id, command_id, cancel_url,
+                                          send_actual, _describe(snipe))
                     return _finish(sid, "failed", "no send landed inside the "
                                    "window before the hit, and cancelling the "
                                    "last one failed - it may come home AFTER "
@@ -843,7 +919,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             reason = "send unmeasured - cannot verify the window"
         _event(sid, "attempt %d missed: %s - cancelling and re-firing"
                % (attempt, reason), path=path)
-        if wrapper.get_url(cancel_url) is None:
+        if not recall(wrapper, village_id, command_id, cancel_url):
             _event(sid, "cancel of the missed attempt failed; keeping it "
                    "(late-safe) instead of risking a double command", path=path)
             break
@@ -895,23 +971,32 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         _event(sid, "cancel fires at .%03d (%dms into the return window)"
                % (cancel_at % 1000, margin_ms), path=path)
     clock.sleep_until(cancel_at, lead=False)
-    t0 = time.time()
-    res = wrapper.get_url(cancel_url)
-    if res is None:  # one immediate retry: a late cancel beats no cancel
-        res = wrapper.get_url(cancel_url)
-    if res is None:
-        return _finish(sid, "failed", "cancel request failed - troops will "
-                       "hit the target and return on their own", path=path)
+    cancel_actual = recall(wrapper, village_id, command_id, cancel_url, tries=2, pause=0.5)
+    if not cancel_actual:
+        # Late is harmless here and not coming home is not, so keep at it for
+        # as long as the game allows a cancel.
+        until = send_high + _cancel_window_ms()
+        _event(sid, "the cancel did not get through - trying again until %s"
+               % time.strftime("%H:%M:%S", time.localtime(until / 1000.0)), path=path)
+        Notification.alert("TWB c-snipe: could not recall %s yet. Trying until %s." % (
+            _describe(snipe), time.strftime("%H:%M:%S", time.localtime(until / 1000.0))))
+        while not cancel_actual and clock.server_now_ms() < until:
+            time.sleep(3)
+            cancel_actual = recall(wrapper, village_id, command_id, cancel_url, tries=1)
+    if not cancel_actual:
+        where = ("arrive as support and stay there until you recall them by hand"
+                 if support else "hit the target and return on their own")
+        Notification.alert("TWB c-snipe: %s could NOT be recalled - the troops will %s."
+                           % (_describe(snipe), where))
+        return _finish(sid, "failed", "the cancel did not get through - the troops "
+                       "will %s" % where, path=path, notify=False)
 
     # Report what actually happened. The cancel page renders a ms-precise
     # arrival the real event does NOT follow, so it is never trusted; the
-    # response's time_generated (the server-side cancel moment) gives the
-    # quantized estimate S + 2*floor(C - S), and the returning command's ms
+    # server-side cancel moment gives the quantized estimate (the second
+    # boundaries crossed, see _plan_cancel), and the returning command's ms
     # clock in the command list is the authoritative value when readable.
-    state = Extractor.game_state(res)
-    cancel_actual = float(state["time_generated"]) if state \
-        and state.get("time_generated") else (t0 * 1000 + clock.offset_ms)
-    elapsed_s = max(0, int(cancel_actual - send_actual) // 1000)
+    elapsed_s = max(0, int(cancel_actual) // 1000 - int(send_actual) // 1000)
     return_actual = int(send_actual + 2000 * elapsed_s)
     _, arrival_back_ms, _ = _locate_outgoing(
         wrapper, clock, village_id, snipe.get("target_x"),

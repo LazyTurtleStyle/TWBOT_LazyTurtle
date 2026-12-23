@@ -24,7 +24,8 @@ class _Notification:
     # notifications.notify_<category> in config.json. A missing key defaults to
     # True, so existing configs (and any future/uncategorised message) keep
     # sending everything unless the user explicitly opts out.
-    CATEGORIES = ("startup", "crash", "session", "captcha", "village", "farm", "attack")
+    CATEGORIES = ("startup", "crash", "session", "captcha", "village", "farm", "attack",
+                  "timed")
 
     def __init__(self):
         # Deliberately do NOT read config or build the bot here. In --world
@@ -105,6 +106,14 @@ class _Notification:
         except Exception as exc:
             logging.getLogger("Notification").warning(
                 "Could not send notification (%s): %s", category, exc)
+
+    def alert(self, message):
+        """Something went wrong with a timed command and may need a hand: troops
+        that could not be recalled, a send that was missed. Has a switch of its
+        own (notify_timed), apart from the ordinary outcomes in "attack", and is
+        sent from its own thread: a slow Telegram must not delay a launch."""
+        threading.Thread(target=self.send, args=(message,),
+                         kwargs={"category": "timed"}, daemon=True).start()
 
     async def send_async(self, message):
         await self.bot.send_message(chat_id=self.channel_id, text=message)

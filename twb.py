@@ -53,6 +53,7 @@ from game import flags
 from game import lightpass
 from game import markings
 from game import minter
+from game import recalls
 from game import reportanalysis
 from game import snipe
 from game.noblebarb import NobleBarbManager, escort_reservations
@@ -1132,6 +1133,30 @@ class TWB:
                 logger.warning("Dodge runner error: %s", exc)
                 time.sleep(2)
 
+    def recall_runner(self, config):
+        """Background loop: call back what a sender could not (game/recalls.py).
+
+        A thread of its own, because it matters most while the others are held
+        up. Costs a small file read while there is nothing to do.
+        """
+        logger = logging.getLogger("Recalls")
+        sender = self._make_poller_wrapper(config)
+        sender.priority_mode = True
+        last_prune = 0
+        while self.should_run:
+            try:
+                if time.time() - last_prune > 3600:
+                    recalls.prune()
+                    last_prune = time.time()
+                if recalls.pending():
+                    session = FileManager.load_json_file("cache/session.json")
+                    if session and session.get("cookies"):
+                        sender.web.cookies.update(session["cookies"])
+                    recalls.run_due(sender)
+            except Exception as exc:
+                logger.warning("Recall runner error: %s", exc)
+            time.sleep(recalls.RETRY_SECONDS)
+
     def snipe_runner(self, config):
         """Background loop: execute armed support-snipes from the Defense tab.
 
@@ -1605,6 +1630,11 @@ class TWB:
         )
         dodge_thread.start()
         print("Dodge runner started")
+        recall_thread = threading.Thread(
+            target=self.recall_runner, args=(config,), daemon=True
+        )
+        recall_thread.start()
+        print("Recall runner started")
         # Always started: it costs a config read a minute while switched off,
         # and starting it conditionally would mean a restart to turn minting on.
         mint_thread = threading.Thread(

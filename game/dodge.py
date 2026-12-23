@@ -101,6 +101,7 @@ SEND_EARLY_MS = 8_000
 SEND_EARLY_PER_BACKLOG_MS = 6_000
 MAX_SEND_ATTEMPTS = 3
 RETRY_SPACING_MS = 6_000
+CANCEL_RETRY_MS = 4_000
 REPLAN_SECONDS = 10
 # The destinations tried per send before giving up on this attempt.
 MAX_TARGET_TRIES = 3
@@ -738,13 +739,14 @@ def _send(wrapper, clock, entry, settings, path):
         if not ok:
             # The game may have made a command anyway; never leave the troops
             # walking without a planned cancel.
-            _, _, stray = csnipe._locate_outgoing(
+            stray_id, _, stray = csnipe._locate_outgoing(
                 wrapper, clock, vid, tx, ty, fired_at + duration * 1000,
                 known=csnipe.recorded_ids())
-            if stray:
-                wrapper.get_url(stray)
+            done = csnipe.recall_or_keep_trying(
+                wrapper, vid, stray_id, stray, fired_at,
+                "the dodge of village %s to %s|%s" % (vid, tx, ty)) if stray else ""
             _event(did, "send refused: %s%s" % (
-                msg, " (the command it made was recalled)" if stray else ""),
+                msg, " (the command it made: %s)" % done if stray else ""),
                 path=path)
             return False
         command_id, arrival_ms, cancel_url = csnipe._locate_outgoing(
@@ -784,6 +786,30 @@ def _send(wrapper, clock, entry, settings, path):
     return False
 
 
+def _cancel_failed(entry, path, why="it did not get through"):
+    """The cancel did not work this time. The troops are only lost to the other
+    village once the game's cancel window closes, so until then the dodge stays
+    out and is tried again in a moment - without holding up the other dodges."""
+    did, target = entry["id"], entry.get("target") or {}
+    where = "%s|%s" % (target.get("x"), target.get("y"))
+    until = int(entry.get("send_ms") or 0) + csnipe._cancel_window_ms()
+    if time.time() * 1000 > until:
+        Notification.alert(
+            "TWB dodge: village %s could NOT be recalled - its troops will arrive "
+            "as support in %s and stay there until you recall them by hand."
+            % (entry["village_id"], where))
+        return _finish(did, "failed", "the cancel failed until its window closed - the "
+                       "troops will arrive as support in %s and stay there until "
+                       "you recall them" % where, path=path, notify=False)
+    if not entry.get("cancel_retry_at_ms"):
+        _event(did, "could not cancel (%s) - trying again until %s"
+               % (why, _clock_text(until)), path=path)
+        Notification.alert("TWB dodge: could not recall village %s from %s yet. "
+                           "Trying until %s." % (entry["village_id"], where,
+                                                 _clock_text(until)))
+    _patch(did, path=path, cancel_retry_at_ms=int(time.time() * 1000 + CANCEL_RETRY_MS))
+
+
 def _cancel(wrapper, clock, entry, path):
     did = entry["id"]
     recall = bool(entry.get("recall_now"))
@@ -796,18 +822,13 @@ def _cancel(wrapper, clock, entry, path):
         # never fires costs the troops a walk to the far end of the map.
         _event(did, "cancelling on the host clock: the server clock could "
                "not be read", path=path)
-    res = wrapper.get_url(entry["cancel_url"])
-    if res is None:
-        res = wrapper.get_url(entry["cancel_url"])
     target = entry.get("target") or {}
-    if res is None:
-        return _finish(did, "failed", "the cancel request failed - the troops "
-                       "will arrive as support in %s|%s and stay there until "
-                       "you recall them" % (target.get("x"), target.get("y")),
-                       path=path)
     send = int(entry.get("send_ms") or 0)
-    cancelled = clock.server_now_ms()
-    back = send + 2000 * max(0, int(cancelled - send) // 1000)
+    cancelled = csnipe.recall(wrapper, entry["village_id"], entry.get("outgoing_id"),
+                              entry.get("cancel_url"), tries=1)
+    if not cancelled:
+        return _cancel_failed(entry, path)
+    back = send + 2000 * max(0, int(cancelled) // 1000 - send // 1000)
     # The cancel page is not proof (it renders a return the real event does
     # not follow - see csnipe); the returning command in the village's list is.
     confirmed = False
@@ -876,7 +897,8 @@ class Runner:
         # Cancels first when due: a dodge that is out has to come home no
         # matter what, and it is also the one thing that still runs with the
         # switch turned off.
-        outs = [e for e in entries if e.get("status") == "out"]
+        outs = [e for e in entries if e.get("status") == "out"
+                and int(e.get("cancel_retry_at_ms") or 0) <= time.time() * 1000]
         for e in sorted(outs, key=lambda e: e.get("cancel_at_ms", 0)):
             if e.get("recall_now") or e.get("cancel_at_ms", 0) <= now + 1500:
                 # A dodge that was out when the bot restarted meets a runner
@@ -893,15 +915,13 @@ class Runner:
                     if self.clock.offset_ms is None:
                         # Keep trying: the cancel is due for minutes, and the
                         # troops only come home if it goes out at all.
-                        _event(e["id"], "could not read the server clock - "
-                               "trying the cancel again", path=path)
-                        return 1.0
+                        _cancel_failed(e, path, "the server clock could not be read")
+                        return 0.2
                 try:
                     _cancel(self.wrapper, self.clock, e, path)
                 except Exception as exc:
                     logger.exception("dodge %s cancel crashed", e.get("id"))
-                    _finish(e["id"], "failed", "cancel crashed: %s" % exc,
-                            path=path)
+                    _cancel_failed(e, path, str(exc) or type(exc).__name__)
                 return 0.2
 
         if not settings["enabled"]:

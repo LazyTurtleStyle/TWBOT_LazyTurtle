@@ -869,6 +869,15 @@ def _read_back(wrapper, clock, command, arrival, lead_ms):
     return landed_ms, cancel_url, "landed %+dms vs the aim" % delta
 
 
+def _recall(wrapper, command, cancel_url, send_ms):
+    """Call a guarded command back; the words for its result."""
+    from game import csnipe
+    return csnipe.recall_or_keep_trying(
+        wrapper, command.get("origin_id"), command.get("outgoing_id"), cancel_url,
+        send_ms, "the attack of village %s on %s|%s" % (
+            command.get("origin_id"), command.get("target_x"), command.get("target_y")))
+
+
 def guard_before_verdict(guard, landed_ms):
     """(keep, text, gap) for an anti-snipe: a command meant to land in front of
     a noble (`before_ms`), closer than the gap as it stands (`max_ms`). Pure.
@@ -970,16 +979,14 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
             if keep:
                 _tighten_group(command, gap)
             else:
-                recalled = bool(cancel_url) and wrapper.get_url(cancel_url) is not None
-                return False, msg + (" - recalled" if recalled
-                                     else " - could NOT be recalled, it is walking")
+                return False, msg + " - " + _recall(wrapper, command, cancel_url,
+                                                    (arrival - duration) * 1000)
         elif guard:
             keep, verdict = guard_verdict(guard, landed_ms)
             msg += " - " + verdict
             if not keep:
-                recalled = bool(cancel_url) and wrapper.get_url(cancel_url) is not None
-                return False, msg + (" - recalled" if recalled
-                                     else " - could NOT be recalled, it is walking")
+                return False, msg + " - " + _recall(wrapper, command, cancel_url,
+                                                    (arrival - duration) * 1000)
     return ok, msg
 
 

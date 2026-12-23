@@ -15,9 +15,21 @@ def new_game(monkeypatch, tmp_path, **kwargs):
     (tmp_path / "config.json").write_text(json.dumps(CONFIG))
     game = Game(monkeypatch, **kwargs)
     game.sent = []
-    monkeypatch.setattr(twb.Notification, "send",
-                        lambda message, category=None: game.sent.append(message))
+    def send(message, category=None):
+        game.sent.append(message)
+        game.categories.append(category)
+    game.categories = []
+    monkeypatch.setattr(twb.Notification, "send", send)
+    monkeypatch.setattr(twb.Notification, "alert",
+                        lambda message: send(message, "timed"), raising=False)
     return game
+
+
+def run_all(monkeypatch, game, runners, until, config=CONFIG):
+    """The runners one after another, each `until` later than the one before:
+    for a helper that picks up what another left behind."""
+    for index, runner in enumerate(runners):
+        run(monkeypatch, game, runner, until + 300 * index, config)
 
 
 def run(monkeypatch, game, runner, until, config=CONFIG):

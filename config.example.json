@@ -25,7 +25,8 @@
     "notify_captcha": true,
     "notify_village": true,
     "notify_farm": true,
-    "notify_attack": true
+    "notify_attack": true,
+    "notify_timed": true
   },
   "bot": {
     "active_hours": "6-23",

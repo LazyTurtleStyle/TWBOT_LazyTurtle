@@ -506,14 +506,13 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
         hit_ms = _hit_of(snipe)
         keep, why = keep_verdict(arrival_ms, land_ms, hit_ms, limit)
         if not keep:
-            recalled = False
-            if cancel_url:
-                recalled = wrapper.get_url(cancel_url) is not None
-            if recalled:
-                return _finish(sid, "missed", "%s - recalled" % why, path=path,
-                               outgoing_id=command_id,
-                               arrival_actual_ms=int(arrival_ms),
-                               delta_ms=int(delta))
+            if cancel_url or command_id:
+                return _finish(
+                    sid, "missed", "%s - %s" % (why, csnipe.recall_or_keep_trying(
+                        wrapper, village_id, command_id, cancel_url,
+                        arrival_ms - duration * 1000, csnipe._describe(snipe))),
+                    path=path, outgoing_id=command_id,
+                    arrival_actual_ms=int(arrival_ms), delta_ms=int(delta))
             return _finish(sid, "done",
                            "%s, but it could NOT be recalled - the troops are "
                            "on their way" % why, path=path,
