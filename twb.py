@@ -1748,6 +1748,9 @@ class TWB:
 
                 if len(defense_states) and config["farms"]["farm"]:
                     for village in self.villages:
+                        if not village.def_man:
+                            # Unmanaged, or not opened yet: nobody to tell.
+                            continue
                         print("Syncing attack states")
                         village.def_man.my_other_villages = defense_states
 
