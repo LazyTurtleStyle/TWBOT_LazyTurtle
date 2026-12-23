@@ -1,0 +1,93 @@
+{# Shared pieces: icons, one setting, one feature's settings. #}
+{% macro icon(name, size=20) %}
+{%- set paths = {
+	'overview': 'M4 18a8 8 0 1 1 16 0M12 18l4-6', 'villages': 'M4 11l8-7 8 7v9h-5v-6H9v6H4z',
+	'attack': 'M20 4l-1.5 5-8.5 8.5L6.5 14 15 5.5zM5 12.5l6.500 6.500M8 16l-4 4', 'defense': 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z',
+	'farms': 'M12 21V9M12 13c-3 0-5-2-5-4 3 0 5 2 5 4zM12 13c3 0 5-2 5-4-3 0-5 2-5 4zM12 8c-2-1-2-3 0-5 2 2 2 4 0 5zM12 18c-3 0-5-2-5-4 3 0 5 2 5 4zM12 18c3 0 5-2 5-4-3 0-5 2-5 4z',
+	'map': 'M9 4L4 6v14l5-2 6 2 5-2V4l-5 2zM9 4v14M15 6v14', 'building': 'M14 6l4 4M11 9l4-4 4 4-4 4zM12 12l-7 7',
+	'recruitment': 'M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 20c0-4 2-6 6-6s6 2 6 6M16 5a3 3 0 0 1 0 6M17 14c3 0 4 2 4 6',
+	'flags': 'M6 21V4h11l-2 4 2 4H6', 'manager': 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8zM5 21c0-4 3-6 7-6s7 2 7 6',
+	'market': 'M4 8h14l-3-3M20 16H6l3 3', 'balancer': 'M12 4v16M8 20h8M4 8h16M4 8l-2 6h5zM20 8l-3 6h5z',
+	'minting': 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v8M9 10h4a2 2 0 0 1 0 4H9',
+	'events': 'M12 4l2.5 5 5.5.8-4 3.900 1 5.500-5-2.700-5 2.700 1-5.500-4-3.900 5.500-.8z', 'reports': 'M6 3h9l3 3v15H6zM9 11h6M9 15h6',
+	'settings': 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M18 6l-2 2M8 16l-2 2',
+	'session': 'M8 11a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM11 12l8-8M16 7l3 3', 'logs': 'M5 6h14M5 12h14M5 18h9',
+	'search': 'M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM15.500 15.500L20 20', 'menu': 'M4 7h16M4 12h16M4 17h16',
+	'sliders': 'M4 8h9M17 8h3M15 6v4M4 16h3M11 16h9M9 14v4', 'down': 'M6 9l6 6 6-6', 'right': 'M9 6l6 6-6 6',
+	'close': 'M6 6l12 12M18 6L6 18', 'reset': 'M5 12a7 7 0 1 0 2-5M5 4v4h4',
+	'world': 'M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM4 12h16M12 4c3 3 3 13 0 16M12 4c-3 3-3 13 0 16',
+	'warehouse': 'M4 20V9l8-5 8 5v11zM8 20v-6h8v6M8 17h8', 'warning': 'M12 4l9 16H3zM12 10v5M12 17.500v.5'} -%}
+<svg class="ic" width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ paths.get(name, '') }}"/></svg>
+{%- endmacro %}
+
+{% macro switch(id, on, label) -%}
+<button type="button" class="sw {{ 'on' if on }}" id="{{ id }}" role="switch" aria-checked="{{ 'true' if on else 'false' }}" aria-label="{{ label }}" data-in><i></i></button>
+{%- endmacro %}
+
+{% macro control(s) %}
+{% if s.kind == 'switch' %}{{ switch(s.id, s.value, s.name) }}
+{% elif s.choices is defined %}
+<select id="{{ s.id }}" data-in>{% for value, label, chosen in s.choices %}<option value="{{ value }}" {{ 'selected' if chosen }}>{{ label }}</option>{% endfor %}</select>
+{% elif s.kind == 'secret' %}
+<input id="{{ s.id }}" type="text" data-in autocomplete="off" spellcheck="false" placeholder="{{ 'Saved. Paste a new one to replace it' if s.saved else 'Not set' }}">
+{% elif s.kind in ('troops', 'three') %}
+<div class="parts" id="{{ s.id }}">
+	{% for key, label, count in s.parts %}<label class="{{ 'more' if s.kind == 'troops' and not count }}">{{ label }}<input inputmode="numeric" data-in data-part="{{ key }}" value="{{ count }}"></label>{% endfor %}
+	{% if s.kind == 'troops' %}<button type="button" class="linkish" data-more>Other troops</button>{% endif %}
+</div>
+{% elif s.kind in ('units', 'units_off', 'numbers') %}
+<div class="chips" id="{{ s.id }}">{% for key, label, on in s.parts %}<button type="button" class="chip {{ 'on' if on }}" aria-pressed="{{ 'true' if on else 'false' }}" data-in data-part="{{ key }}">{{ label }}</button>{% endfor %}</div>
+{% elif s.kind == 'periods' %}
+<div class="periods" id="{{ s.id }}">
+	{% for start, end in s.parts %}<div class="period" data-start="{{ start }}" data-end="{{ end }}"></div>{% endfor %}
+	<button type="button" class="linkish" data-addperiod>Add a period</button>
+</div>
+{% else %}
+<span class="inp"><input id="{{ s.id }}" data-in value="{{ s.raw }}" {% if s.kind == 'number' %}inputmode="decimal"{% endif %} autocomplete="off" placeholder="{{ 'not set' if s.kind == 'number' else 'empty' }}">{% if s.unit %}<em>{{ s.unit }}</em>{% endif %}</span>
+{% endif %}
+{% endmacro %}
+
+{# One setting. Saved by static/ui.js, which puts the answer of the server in its place. #}
+{% macro setting(s, own_control='') %}
+<div class="srow k-{{ s.kind }}" data-key="{{ s.key }}" data-kind="{{ s.kind }}" data-level="{{ s.level }}"
+	{%- if s.village %} data-village="{{ s.village }}"{% endif %}{% if s.changed %} data-changed{% endif %}
+	{%- if s.confirm %} data-confirm="{{ s.confirm }}"{% endif %}>
+	<div class="sl">
+		<label for="{{ s.id }}">{{ s.name }}</label>
+		{% if s.help %}<p>{{ s.help }}</p>{% endif %}
+		{% if s.for_all %}<div class="sall">Counts for all villages.
+			{% if s.differs %}<details><summary>{{ s.differs|length }} village{{ ' differs' if s.differs|length == 1 else 's differ' }}</summary>
+				<div class="dlist">{% for vid, name in s.differs %}<a href="/village?id={{ vid }}&amp;find={{ s.key }}">{{ name }}</a>{% endfor %}
+				<button type="button" class="btn btn-sm" data-everyone>Make them all the same</button></div></details>{% endif %}</div>{% endif %}
+		{% if s.changed %}<div class="schanged"><i></i>{{ 'All villages: ' if s.village else 'Default: ' }}{{ s.base }}
+			<button type="button" class="linkish" data-reset>{{ icon('reset', 14) }}{{ 'Follow all villages' if s.village else 'Reset' }}</button></div>{% endif %}
+	</div>
+	<div class="sc">{% if own_control %}{{ own_control }}{% elif s.kind != 'custom' %}{{ control(s) }}{% endif %}</div>
+</div>
+{% endmacro %}
+
+{% macro advanced_label(b) -%}
+Advanced settings <em>({{ b.advanced|length }}{% if b.changed %}, {{ b.changed }} {{ 'different' if b.village else 'changed' }}{% endif %})</em>
+{%- endmacro %}
+
+{# A feature: what it does, the switch, how it is going, the basic settings, the rest closed. #}
+{% macro settings_block(id, status='', controls={}, heading=true) %}
+{% set b = feature(id) %}
+<section class="feature {{ '' if b.on else 'off' }}" id="set-{{ id }}" data-block="{{ id }}">
+	<header>
+		<div>{% if heading %}<h2>{{ b.title }}</h2>{% endif %}<p>{{ b.text }}</p></div>
+		{% if b.main %}<div class="srow main" data-key="{{ b.main.key }}" data-kind="switch"{% if b.main.confirm %} data-confirm="{{ b.main.confirm }}"{% endif %}>{{ switch(b.main.id, b.on, b.main.name) }}</div>{% endif %}
+	</header>
+	{% if b.main %}<div class="fstat"><i></i><span class="when-on">On. {{ status }}</span><span class="when-off">Off. The settings below are kept.</span></div>{% endif %}
+	{% if b.basic %}<div class="srows">{% for s in b.basic %}{{ setting(s, controls.get(s.key, '')) }}{% endfor %}</div>{% endif %}
+	{% if b.advanced %}
+	<details class="adv"><summary>{{ icon('sliders', 18) }}<span data-advlabel>{{ advanced_label(b) }}</span>{{ icon('down', 18) }}</summary>
+		<div class="srows">{% for s in b.advanced %}{{ setting(s, controls.get(s.key, '')) }}{% endfor %}</div></details>
+	{% endif %}
+</section>
+{% endmacro %}
+
+{# A longer explanation, closed until somebody wants it. #}
+{% macro about(title='How this works') %}
+<details class="about"><summary>{{ title }}{{ icon('down', 16) }}</summary><div>{{ caller() }}</div></details>
+{% endmacro %}

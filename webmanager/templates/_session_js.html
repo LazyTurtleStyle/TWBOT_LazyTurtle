@@ -1,0 +1,35 @@
+<script>
+function saveSession() { pasteCookie('session_data', '/app/session/set', 'session'); }
+function pasteCookie(id, url, field) {
+	var box = document.getElementById(id), body = new URLSearchParams();
+	if (!box.value.trim()) { ui.toast('Paste a cookie first', true); return; }
+	body.set(field, box.value);
+	fetch(url, {method: 'POST', body: body}).then(function (r) { return r.json(); }).then(function (d) {
+		if (!d.ok) throw new Error(d.error || 'there is no usable cookie in that text');
+		box.value = '';
+		ui.toast('Saved. The bot picks it up on its next check');
+		setTimeout(function () { location.reload(); }, 1500);
+	}).catch(function (e) { ui.toast('Not saved: ' + e.message, true); });
+}
+/* The browser extension: it can read this browser's cookies, a page cannot. */
+function openGame() {
+	if (document.documentElement.hasAttribute('data-twb-ext')) window.postMessage({type: 'twb-open-game', world: {{ (active_world or "")|tojson }}}, '*');
+	else window.open('/app/tw-open', '_blank');
+}
+function sendSession() {
+	ui.toast('Reading the cookies of this browser');
+	window.postMessage({type: 'twb-send-session', world: {{ (active_world or "")|tojson }}}, '*');
+}
+function extensionReady() {
+	var btn = document.getElementById('send_session_btn');
+	if (btn && document.documentElement.hasAttribute('data-twb-ext')) btn.hidden = false;
+}
+extensionReady();
+window.addEventListener('message', function (ev) {
+	if (ev.source !== window || !ev.data) return;
+	if (ev.data.type === 'twb-ext-ready') extensionReady();
+	if (ev.data.type !== 'twb-send-session-result') return;
+	if (ev.data.ok) ui.toast('Saved from ' + ev.data.host);
+	else ui.toast(ev.data.error || 'Could not read a session from this browser', true);
+});
+</script>

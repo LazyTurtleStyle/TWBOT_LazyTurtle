@@ -1,0 +1,61 @@
+{# Every village as it is now: points, resources, queue. #}
+		<div class="panel">
+			<div class="panel-body" style="padding:0">
+				<table class="tw">
+					<thead><tr><th>Village</th><th class="num">Points</th><th>Resources <span class="faint">/ storage</span></th><th>HQ queue <span class="faint">in game</span></th><th>Status</th></tr></thead>
+					<tbody>
+					{% for v in overview.villages %}
+						{% set is_inc = v.id|string in (overview.active_incoming|map(attribute='id')|map('string')|list) %}
+						<tr class="{% if is_inc %}alert{% endif %}">
+							<td><a class="vlink" href="village?id={{ v.id }}">{{ v.name }}</a>
+								{% if v.location %}<span class="coord">{{ v.location[0] }}|{{ v.location[1] }}</span>{% endif %}</td>
+							<td class="num">{{ v.points|comma if v.points else '—' }}</td>
+							<td style="white-space:nowrap">
+								{% for key, label in [('wood','Wood'), ('stone','Clay'), ('iron','Iron')] %}
+								<span class="res" title="{{ label }}: {{ v.resources[key]|comma }}">
+									<img src="/static/images/{{ key }}.png" alt="{{ label }}">
+									<span class="rv">{{ v.resources[key]|kshort }}</span>
+								</span>
+								{% endfor %}
+								{% if v.storage_pct is not none %}
+								<div class="flex" style="gap:6px;align-items:center;margin-top:5px"
+									title="Fullest resource is at {{ v.storage_pct }}% of a {{ v.storage_max|comma }} warehouse">
+									<div class="bar-track"><div class="bar-fill {{ 'moss' if v.storage_pct < 85 }}" style="width:{{ v.storage_pct }}%"></div></div>
+									<span class="rv faint">{{ v.storage_pct }}%</span>
+								</div>
+								{% endif %}
+							</td>
+							<td>{% if v.queue_ingame %}
+								{% set job = v.queue_ingame[0] %}
+								<span class="hqq">
+									{% for j in v.queue_ingame %}
+									<span class="bq" title="{{ j.label }}{% if j.ready_at %} &middot; ready {{ j.ready_at|ts }}{% endif %}">
+										<img src="/static/images/buildings/{{ j.building }}.webp" alt="{{ j.name }}" onerror="this.style.display='none'">
+										{% if j.level %}<i class="lv">{{ j.level }}</i>{% endif %}
+									</span>
+									{% endfor %}
+									{% if job.ready_at %}<span class="eta build-eta" data-ready="{{ job.ready_at }}"
+										title="until the first job finishes">{{ job.eta|dur }}</span>{% endif %}
+								</span>
+								{% else %}<span class="badge dim"
+									title="nothing queued in the HQ{% if v.queue_len %} &middot; the bot still plans {{ v.queue_len }} building(s) here{% endif %}">idle</span>{% endif %}</td>
+							<td>{% if is_inc %}<span class="badge blood">incoming</span>
+								{% else %}<span class="badge moss">clear</span>{% endif %}</td>
+						</tr>
+					{% else %}
+						<tr><td colspan="5" class="muted">No managed villages yet.</td></tr>
+					{% endfor %}
+					</tbody>
+				</table>
+			</div>
+			<div class="panel-head" style="border-top:1px solid var(--line-soft);border-bottom:0">
+				<span class="faint" style="font-size:12px">Stored, all villages:
+					{% for key, label in [('wood','Wood'), ('stone','Clay'), ('iron','Iron')] %}
+					<span class="res" title="{{ label }}: {{ overview.summary.resources[key]|comma }}">
+						<img src="/static/images/{{ key }}.png" alt="{{ label }}">
+						<span class="rv">{{ overview.summary.resources[key]|kshort }}</span>
+					</span>
+					{% endfor %}</span>
+				
+			</div>
+		</div>

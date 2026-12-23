@@ -1,20 +1,17 @@
 {% extends "shell.html" %}
 {% block title %}Report analysis{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.ra-table td, .ra-table th { padding: .3rem .55rem; vertical-align: middle; }
 	.ra-scroll { max-height: 420px; overflow-y: auto; }
 </style>
 
-<p class="text-muted small mt-1"><span class="badge badge-warning">alpha</span>
-	Every attack that died on your walls is a nuke the attacker has to rebuild, and rebuilding one
-	takes weeks. The reports already say which of his villages are in that state - one report at a
-	time, the day it happened - and by the time the next wave comes nobody remembers. This reads them
-	back out and writes the answer onto the village itself, as the private note the game keeps on its
-	info page, so it is there when you are looking at the incoming rather than in a spreadsheet you
-	have to go and find.</p>
-
+<div class="stackv">
+{% call about() %}<p>An attack that dies on your walls takes weeks to rebuild. The reports show which enemy villages are in that state. This page finds them and writes the date on the village in the game, as your private note, so you see it when their next attack comes.</p>
+<p>Nothing runs by itself. Press Find them, narrow the list down and press Let the bot write these. The bot writes exactly that list once, in its next round. Villages that already have the note are skipped.</p>{% endcall %}
+{{ settings_block('reports') }}
 <div class="stats mb-3">
 	<div class="stat"><div class="v">{{ ra.reports|comma }}</div>
 		<div class="k">Reports cached</div><div class="sub">what the scan reads</div></div>
@@ -25,14 +22,6 @@
 		<div class="sub" id="ra-job-sub">{% if ra.last_run %}last finished {{ ra.last_run|ago }}{% else %}never run{% endif %}</div></div>
 </div>
 
-<div class="card mb-3">
-	<div class="card-body py-2 small text-muted">
-		Nothing here runs on its own. Press <strong>Find them</strong> to read the reports, narrow the list with
-		the filters, then <strong>Let the bot write these</strong>: the bot writes exactly that selection once, on
-		its next cycle, and costs nothing the rest of the time. Press it again after the next wave - villages
-		that already carry their line are skipped without a request.
-	</div>
-</div>
 <div class="card mb-3">
 	<div class="card-body py-2">
 		<div class="form-row align-items-end">
@@ -133,6 +122,7 @@
 		game, on the village's info page.</div>
 </div>
 {% endif %}
+</div>
 {% endblock %}
 
 {% block scripts %}

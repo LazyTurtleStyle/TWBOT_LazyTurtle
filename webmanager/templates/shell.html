@@ -552,143 +552,91 @@
 	.close { color: var(--ink); text-shadow: none; }
 	.config-help { background: var(--ink-faint) !important; color: var(--bg) !important; }
 	</style>
+	<link rel="stylesheet" href="{{ asset('ui.css') }}">
 	{% block head %}{% endblock %}
 </head>
 <body>
-{% set nav = [
-	('Overview', [('/', 'Overview', '◆'), ('/logs', 'Bot logs', '≡')]),
-	('Operations', [('/villages','Villages','🏠'), ('/attacks','Attack','⚔'), ('/defense','Defense','🛡'), ('/farms','Farms & scavenging','⌖'), ('/map','World map','▣')]),
-	('Modules', [('/config#building','Building','⚒'), ('/config#units','Recruitment','⚑'), ('/market','Market','⇄'), ('/balancer','Resource balancing','⚖'), ('/account_manager','Account manager','◇'), ('/flags','Flags','⚑'), ('/report_analysis','Report analysis','☰'), ('/events','Events','★'), ('/minting','Coin minting','◉')]),
-	('Templates', [('/building_templates','Building templates','▦'), ('/unit_templates','Unit templates','▥')]),
-	('Configure', [('/setup','Settings','⚙'), ('/config','All settings','≣')]),
-] %}
-<div class="app">
-	<aside class="nav-demo">
-		<div class="brand">
-			<div class="brand-mark">T</div>
-			<div class="brand-name">T<span>W</span>B</div>
-		</div>
-		<div class="nav-scroll">
-		{% for group, items in nav %}
-		<div class="nav-group"><span class="eyebrow">{{ group }}</span></div>
-		{% for href, label, ico in items %}
-		<a class="nav-item {% if request.path == href.split('#')[0] and (href == '/' or request.path != '/') %}active{% endif %}" href="{{ href }}">
-			<span class="ico">{{ ico }}</span>{{ label }}
-		</a>
-		{% endfor %}
-		{% endfor %}
-		</div>
-		<div class="nav-foot">
-		<div class="bot-status world-switch{% if session_expired %} expired{% endif %}" id="worldSwitch" onclick="this.classList.toggle('open')">
-			<span class="pulse {{ 'warn' if (bot_running and session_expired) else ('on' if bot_running else 'off') }}"></span>
-			<span class="label">Bot
-				{% if bot_running and session_expired %}<b style="color:var(--blood)">session expired</b>
-				{% elif bot_running %}<b>online</b>
-				{% else %}<b>offline</b>{% endif %}<br>
-				<span class="faint">{{ active_world or 'default world' }}</span></span>
-			{% if worlds %}<span class="ws-caret">▾</span>{% endif %}
-		</div>
-		{% if worlds %}
-		<div class="world-menu">
-			<div class="wm-head"><span class="eyebrow">Switch world</span></div>
-			<div class="world-row {% if not active_world %}active{% endif %}" onclick="location.href='/world/select?world=__default__'">
-				<span class="pulse {{ 'on' if (not active_world and bot_running) else 'off' }}"></span>
-				<span class="wr-name">Default</span>
-				{% if not active_world %}<span class="wr-check">✓</span>{% endif %}
-			</div>
-			{% for w in worlds %}
-			<div class="world-row {% if active_world == w %}active{% endif %}" onclick="location.href='/world/select?world={{ w }}'">
-				<span class="pulse {{ 'on' if (active_world == w and bot_running) else 'off' }}"></span>
-				<span class="wr-name">{{ w }}</span>
-				{% if active_world == w %}<span class="wr-check">✓</span>{% endif %}
-			</div>
-			{% endfor %}
-		</div>
-		{% endif %}
-		</div>
-	</aside>
+{% from "_ui.html" import icon, switch %}
+<header class="tb"><div>
+	<a class="brand-name" href="/">T<span>W</span>B</a>
+	<button type="button" data-sheet="botsheet"><i class="dot {{ lamps.bot[0] }}"></i>{{ lamps.bot[1] }}</button>
+	<a href="/session"><i class="dot {{ lamps.session[0] }}"></i>{{ lamps.session[1] }}</a>
+	<button type="button" data-sheet="worldsheet" title="Switch world">{{ icon('world', 16) }}{{ active_world or 'default' }}</button>
+	<span class="gap"></span>
+	<button type="button" data-sheet="find" aria-label="Find a setting">{{ icon('search') }}<span class="word">Find a setting</span></button>
+	<button type="button" class="word" data-sheet="quick">{{ icon('sliders') }}Quick controls</button>
+</div></header>
 
+<div class="app">
+	<nav class="side" aria-label="Menu">
+		{% for group, pages in menu %}<h2>{{ group }}</h2>
+		{% for href, label, ico in pages %}<a href="{{ href }}" {% if request.path == href or (href == '/villages' and request.path == '/village') %}class="on" aria-current="page"{% endif %}>{{ icon(ico, 18) }}{{ label }}</a>
+		{% endfor %}{% endfor %}
+	</nav>
 	<main class="main">
 		<div class="topbar">
 			<div>
 				<div class="crumb eyebrow">{{ (active_world or 'default world')|upper }}{% block crumb_extra %}{% endblock %}</div>
 				<h1>{% block heading %}{{ self.title() }}{% endblock %}</h1>
 			</div>
-			<div class="flex" style="gap:24px; align-items:flex-end">
-				{% block topbar_meta %}{% endblock %}
-				{% if bot_running %}
-				<button class="btn btn-danger btn-sm" onclick="botControl('/bot/stop')">Stop bot</button>
-				{% else %}
-				<button class="btn btn-ember btn-sm" onclick="botControl('/bot/start')">Start bot</button>
-				{% endif %}
-			</div>
+			<div class="flex" style="gap:24px; align-items:flex-end">{% block topbar_meta %}{% endblock %}</div>
 		</div>
 		{% block content %}{% endblock %}
 	</main>
 </div>
 
-{# ---------- Quick-controls dock (right-edge slide-out, global) ---------- #}
-<div class="quick-dock" id="quickDock">
-	<button class="quick-tab" onclick="toggleQuick()">Quick controls</button>
-	<div class="quick-panel">
-		<div class="qp-head"><h3>Quick controls</h3><button class="btn btn-sm" onclick="toggleQuick()">Close</button></div>
-		{% for t in quick_toggles %}
-		<div class="qc-row{% if t.key in ('mass_scavenge', 'scavenge_night', 'scavenge_attacked', 'am_build', 'am_recruit', 'am_research', 'am_setup') %} qc-child{% elif t.key in ('scavenge', 'am') %} qc-parent{% endif %}" onclick="quickFlip(this)" data-key="{{ t.key }}" data-on="{{ '1' if t.on else '0' }}">
-			<div><div class="qc-name">{{ t.label }}</div>
-				<div class="qc-sub">{{ {'farm':'send farm runs','recruit':'queue troops','build':'construction queue','trade':'market balancing','scavenge':'idle troops','mass_scavenge':'whole group in one pass; units, runtime and keep-home on the Farms page','scavenge_attacked':'keep going during harmless incomings (does not affect mass scavenging)','scavenge_night':'one long overnight run, on both paths','am':'the in-game manager does these jobs, so the bot skips them','am_build':'the manager runs the build queue','am_recruit':'the manager fills barracks and stable','am_research':'the manager runs the smith','am_setup':'re-apply your group templates every morning','event':'spend the event energy so the bar never sits full','mint':'send resources to the coin village'}.get(t.key, '') }}</div></div>
-			<span class="toggle {{ 'on' if t.on else '' }}"><span class="track"></span></span>
-		</div>
-		{% endfor %}
-		<div class="qc-caption">&#9201; Changes apply on the next bot cycle.</div>
-		<div class="qp-foot">
-			{% if bot_running %}
-			<button class="btn btn-danger" onclick="botControl('/bot/stop')">Stop bot now</button>
-			{% else %}
-			<button class="btn btn-ember" onclick="botControl('/bot/start')">Start bot</button>
-			{% endif %}
-		</div>
-	</div>
-</div>
+<nav class="dock" aria-label="Most used pages">
+	{% for href, label, ico in dock %}<a href="{{ href }}" {% if request.path == href %}class="on" aria-current="page"{% endif %}>{{ icon(ico, 22) }}{{ label }}</a>{% endfor %}
+	<button type="button" data-sheet="menu">{{ icon('menu', 22) }}Menu</button>
+</nav>
 
+{% macro close() %}<button type="button" class="x" data-close aria-label="Close">{{ icon('close') }}</button>{% endmacro %}
+<dialog class="sheet" id="menu">{{ close() }}<h2>Menu</h2>
+	{% for group, pages in menu %}<h3>{{ group }}</h3><div class="mgrid">
+		{% for href, label, ico in pages %}<a href="{{ href }}" {% if request.path == href %}class="on"{% endif %}>{{ icon(ico) }}{{ label }}</a>{% endfor %}</div>{% endfor %}
+	<div class="pair"><button type="button" class="btn" data-sheet="quick">Quick controls</button>
+		<button type="button" class="btn" data-sheet="find">Find a setting</button></div>
+</dialog>
+
+<dialog class="sheet" id="find">{{ close() }}<h2>Find a setting</h2>
+	<input id="findbox" type="search" placeholder="For example: wall, night, search_radius" autocomplete="off" aria-label="Find a setting">
+	<div id="hits" style="margin-top:10px;min-height:240px"></div>
+</dialog>
+
+<dialog class="sheet" id="quick">{{ close() }}<h2>Quick controls</h2>
+	<p class="muted">Changes work from the next round.</p>
+	{% set under = {'farm':'Send farms','recruit':'Recruit troops','build':'Build from the template','trade':'Trade with other players','scavenge':'Send idle troops out','mass_scavenge':'A whole group at once','scavenge_attacked':'Not for mass scavenging','scavenge_night':'For both ways of scavenging','am':'The premium manager does the work','event':'Spend the event energy','mint':'Send resources to the coin village','am_setup':'Apply your templates every morning'} %}
+	{% for t in quick_toggles %}
+	<div class="qrow {% if t.key in ('mass_scavenge', 'scavenge_night', 'scavenge_attacked', 'am_build', 'am_recruit', 'am_research', 'am_setup') %}child{% endif %}">
+		<span>{{ t.label }}{% if under.get(t.key) %}<small>{{ under[t.key] }}</small>{% endif %}</span>
+		<button type="button" class="sw {{ 'on' if t.on }}" role="switch" aria-checked="{{ 'true' if t.on else 'false' }}" aria-label="{{ t.label }}" data-quick="{{ t.key }}"><i></i></button>
+	</div>
+	{% endfor %}
+</dialog>
+
+<dialog class="sheet" id="botsheet">{{ close() }}<h2>{{ lamps.bot[1] }}</h2>
+	<p class="muted">World {{ active_world or 'default' }}. {% if lamps.bot[0] == 'good' %}The bot is working.{% elif lamps.bot[1] == 'Captcha' %}The game asks for a captcha. Solve it in your browser and the bot goes on by itself.{% elif lamps.bot[0] == 'bad' %}The bot has not reported for a while. Look at the bot logs.{% else %}Nothing is farmed, built or sent.{% endif %}</p>
+	{% if bot_running %}<button type="button" class="btn stop wide" data-bot="stop">Stop the bot</button>
+	{% else %}<button type="button" class="btn btn-ember wide" data-bot="start">Start the bot</button>{% endif %}
+	<a class="btn wide" href="/logs" style="display:grid;place-items:center;margin-top:10px">Bot logs</a>
+</dialog>
+
+<dialog class="sheet" id="worldsheet">{{ close() }}<h2>Switch world</h2>
+	{% for w in worlds %}<a class="qrow" href="/world/select?world={{ w|urlencode }}"><span>{{ w }}</span>{% if active_world == w %}<span class="badge moss">open now</span>{% endif %}</a>{% endfor %}
+	<a class="qrow" href="/world/select?world=__default__"><span>Default<small>The world in the main folder</small></span>{% if not active_world %}<span class="badge moss">open now</span>{% endif %}</a>
+	<a class="btn wide" href="/settings#addworld" style="display:grid;place-items:center;margin-top:16px">Add a world</a>
+</dialog>
+
+<dialog class="sheet" id="ask"><h2></h2><p class="muted"></p>
+	<div class="pair"><button type="button" class="btn" data-close>Cancel</button><button type="button" data-yes></button></div></dialog>
+<div id="toast" role="status"></div>
+
+<script src="{{ asset('ui.js') }}"></script>
 <script src="https://code.jquery.com/jquery-3.3.1.min.js" crossorigin="anonymous"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.14.7/umd/popper.min.js" crossorigin="anonymous"></script>
 <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/js/bootstrap.min.js" crossorigin="anonymous"></script>
 <script>
-	function botControl(url){ fetch(url).then(()=>setTimeout(()=>location.reload(), 600)); }
-	function toggleQuick(){ document.getElementById('quickDock').classList.toggle('open'); }
-	function quickFlip(row){
-		var key = row.getAttribute('data-key');
-		var next = row.getAttribute('data-on') === '1' ? '0' : '1';
-		var tgl = row.querySelector('.toggle');
-		row.setAttribute('data-on', next);                 // optimistic flip
-		tgl.classList.toggle('on', next === '1');
-		fetch('/app/quick/set?key=' + encodeURIComponent(key) + '&value=' + (next === '1' ? 'true' : 'false'))
-			.then(function(r){ return r.json(); })
-			.then(function(resp){ if (!resp || !resp.ok) throw 0; })
-			.catch(function(){                                 // revert on failure
-				row.setAttribute('data-on', next === '1' ? '0' : '1');
-				tgl.classList.toggle('on', next !== '1');
-			});
-	}
-	document.addEventListener('click', function(e){
-		var ws = document.getElementById('worldSwitch');
-		if (ws && !ws.contains(e.target)) ws.classList.remove('open');
-	});
-	// Config page: the sidebar Modules links are /config#<section>. Switch to the
-	// hash's tab on load AND on every hash change, clicking a Modules link while
-	// already on /config only changes the hash (no reload), so without the
-	// hashchange handler the visible tab would never follow the link.
-	function showConfigTab() {
-		if (location.pathname !== '/config') return;
-		var tab = location.hash && $('.nav-tabs a[data-toggle="tab"][href="' + location.hash + '"]');
-		if (!tab || !tab.length) tab = $('.nav-tabs a[data-toggle="tab"]').first();
-		if (tab.length) tab.tab('show');
-	}
-	$(window).on('hashchange', showConfigTab);
-	$(function(){
-		$('[data-toggle="tooltip"]').tooltip();
-		showConfigTab();
-	});
+	$(function(){ $('[data-toggle="tooltip"]').tooltip(); });
 
 	// Coordinates are copied out of the game as "507|517", but every screen
 	// here takes them as a separate X and a separate Y. Paste the whole thing

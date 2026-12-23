@@ -8,9 +8,8 @@ from flask import Flask, jsonify, request, render_template, redirect, Response
 from jinja2 import UndefinedError
 
 try:
-    from webmanager.helpfile import (help_file, buildings, section_labels, config_groups,
-                                     section_setup, unit_building, unit_list,
-                                     retired_settings)
+    from webmanager import settings, settings_page
+    from webmanager.helpfile import buildings, unit_building, unit_list
     from webmanager.utils import (BadSetting, DataReader, BotManager, MapBuilder, BuildingTemplateManager,
                                   UnitTemplateManager, OverviewBuilder, AttackPlanner,
                                   DefenseOverview, CSnipeOverview, SnipeOverview,
@@ -21,9 +20,9 @@ try:
                                   BalancerOverview, ReportAnalysisOverview,
                                   MarketOverview, PremiumOverview)
 except ImportError:
-    from helpfile import (help_file, buildings, section_labels, config_groups,
-                          section_setup, unit_building, unit_list,
-                          retired_settings)
+    import settings
+    import settings_page
+    from helpfile import buildings, unit_building, unit_list
     from utils import (BadSetting, DataReader, BotManager, MapBuilder, BuildingTemplateManager,
                        UnitTemplateManager, OverviewBuilder, PlanImport,
                        AccountManagerOverview, EventOverview, MintingOverview,
@@ -31,8 +30,7 @@ except ImportError:
                        MarketOverview, PremiumOverview)
 
 import datetime
-from html import escape as html_escape
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 bm = BotManager()
 
@@ -66,6 +64,7 @@ def _select_active_world():
 READ_ONLY = ("/app/nobles/view", "/app/nightbonus", "/app/village/groups",
              "/app/troops/live", "/app/dead-clears", "/app/report_analysis/status",
              "/app/village/note", "/app/snipe/wave", "/app/playerfarm/estimate",
+             "/app/setting/index",
              "/app/tw-")
 
 
@@ -100,13 +99,66 @@ def _bad_setting(error):
     return jsonify({"ok": False, "error": str(error)}), 400
 
 
+# The menu: groups of (address, name, icon). DOCK is the bar at the bottom of a phone.
+MENU = (
+    ("Daily", (("/", "Overview", "overview"), ("/villages", "Villages", "villages"),
+               ("/attacks", "Attack", "attack"), ("/defense", "Defense", "defense"),
+               ("/farms", "Farms & scavenging", "farms"), ("/map", "Map", "map"))),
+    ("Village management", (("/building", "Building", "building"),
+                            ("/recruitment", "Recruitment", "recruitment"),
+                            ("/flags", "Flags", "flags"),
+                            ("/account_manager", "Account manager", "manager"))),
+    ("Economy", (("/market", "Market", "market"), ("/balancer", "Resource balancing", "balancer"),
+                 ("/minting", "Coin minting", "minting"))),
+    ("Extra", (("/events", "Events", "events"), ("/report_analysis", "Report analysis", "reports"))),
+    ("System", (("/settings", "Settings", "settings"), ("/session", "Session", "session"),
+                ("/logs", "Bot logs", "logs"))),
+)
+DOCK = (("/", "Overview", "overview"), ("/attacks", "Attack", "attack"),
+        ("/defense", "Defense", "defense"), ("/farms", "Farms", "farms"))
+
+
+def top_status(running):
+    """The two lamps in the top bar: (state, text) of the bot and the session."""
+    watchdog = DataReader.watchdog_state()
+    if not running:
+        bot = ("off", "Bot stopped")
+    elif watchdog.get("reason") == "captcha":
+        bot = ("bad", "Captcha")
+    elif watchdog.get("stalled"):
+        bot = ("bad", "Bot stuck")
+    else:
+        bot = ("good", "Bot running")
+    if DataReader.session_logged_out():
+        session = ("bad", "Session expired")
+    elif not DataReader.get_session().get("cookies"):
+        session = ("bad", "No session")
+    else:
+        session = ("good", "Session valid")
+    return {"bot": bot, "session": session}
+
+
+def asset(name):
+    """Address of a file in static/, new whenever the file changes."""
+    try:
+        stamp = int(os.path.getmtime(os.path.join(app.static_folder, name)))
+    except OSError:
+        stamp = 0
+    return "/static/%s?v=%d" % (name, stamp)
+
+
+app.jinja_env.globals.update(asset=asset, menu=MENU, dock=DOCK, feature=settings_page.block)
+
+
 @app.context_processor
 def _inject_worlds():
     """Make the active world + world list + bot run-state available to every template."""
+    running = bm.is_running(DataReader.active_world())
     return {
+        "lamps": top_status(running),
         "active_world": DataReader.active_world(),
         "worlds": DataReader.list_worlds(),
-        "bot_running": bm.is_running(DataReader.active_world()),
+        "bot_running": running,
         "session_expired": DataReader.session_logged_out(),
         "quick_toggles": quick_settings_state(),
     }
@@ -225,311 +277,6 @@ def format_ago(value):
     return "%dd ago" % (seconds // 86400)
 
 
-def pre_process_bool(key, value, village_id=None):
-    if village_id:
-        if value:
-            return '<button class="btn btn-sm btn-block btn-success" data-village-id="%s" data-type-option="%s" data-type="toggle">Enabled</button>' % (
-            village_id, key)
-        else:
-            return '<button class="btn btn-sm btn-block btn-danger" data-village-id="%s" data-type-option="%s" data-type="toggle">Disabled</button>' % (
-            village_id, key)
-    if value:
-        return '<button class="btn btn-sm btn-block btn-success" data-type-option="%s" data-type="toggle">Enabled</button>' % key
-    else:
-        return '<button class="btn btn-sm btn-block btn-danger" data-type-option="%s" data-type="toggle">Disabled</button>' % key
-
-
-def preprocess_select(key, value, templates, village_id=None):
-    output = '<select data-type-option="%s" data-type="select" class="form-control">' % key
-    if village_id:
-        output = '<select data-type-option="%s" data-village-id="%s" data-type="select" class="form-control">' % (
-        key, village_id)
-
-    for template in DataReader.template_grab(templates):
-        output += '<option value="%s" %s>%s</option>' % (
-            html_escape(template, quote=True), 'selected' if template == value else '',
-            html_escape(template))
-    output += '</select>'
-    return output
-
-
-def pre_process_string(key, value, village_id=None):
-    templates = {
-        'units.default': 'templates.troops',
-        'village.units': 'templates.troops',
-        'building.default': 'templates.builder',
-        'village_template.units': 'templates.troops',
-        'village.building': 'templates.builder',
-        'village_template.building': 'templates.builder'
-    }
-    if key in templates:
-        return preprocess_select(key, value, templates[key], village_id)
-    value = html_escape(value, quote=True)
-    if village_id:
-        return '<input type="text" class="form-control" data-village-id="%s" data-type="text" value="%s" data-type-option="%s" />' % (
-        village_id, value, key)
-    else:
-        return '<input type="text" class="form-control" data-type="text" value="%s" data-type-option="%s" />' % (
-            value, key)
-
-
-def pre_process_number(key, value, village_id=None):
-    if village_id:
-        return '<input type="number" step="any" data-type="number" class="form-control" data-village-id="%s" value="%s" data-type-option="%s" />' % (
-        village_id, value, key)
-    return '<input type="number" step="any" data-type="number" class="form-control" value="%s" data-type-option="%s" />' % (
-    value, key)
-
-
-def setting_text(value):
-    """A list as the text DataReader.setting_value reads back: names with commas
-    in between, anything more involved as JSON."""
-    if all(isinstance(item, str) and "," not in item for item in value):
-        return ', '.join(value)
-    return json.dumps(value)
-
-
-def pre_process_list(key, value, village_id=None):
-    return pre_process_string(key, setting_text(value), village_id)
-
-
-# TribalWars flag type ids (stable across worlds) for the per-village flag_type
-# dropdown - the fallback for a village no row on the Flags page matches.
-# 0 = never assign a flag. Names match game/flags.py FLAG_TYPES.
-FLAG_TYPE_OPTIONS = [
-    (0, "Off (no flag assigned)"),
-    (1, "Resource production"),
-    (2, "Recruitment speed"),
-    (3, "Attack strength"),
-    (4, "Defence strength"),
-    (5, "Luck"),
-    (6, "Population"),
-    (7, "Coin cost"),
-    (8, "Haul"),
-]
-TARGET_ORDER_OPTIONS = [
-    ("nearest", "Nearest village first (shortest merchant trip)"),
-    ("emptiest", "Emptiest village first (most starved)"),
-]
-FILL_MODE_OPTIONS = [
-    ("even", "Lowest first, stopping once it catches up with the next"),
-    ("biggest_gap", "Lowest first, but all the way to the top before the next"),
-]
-SENDER_ORDER_OPTIONS = [
-    ("nearest", "Nearest to the receiver (shortest merchant trip)"),
-    ("highest_points", "Highest points first (biggest village gives)"),
-    ("most_resources", "Most spare resources first (biggest pile gives)"),
-    ("fullest", "Fullest warehouses first (closest to overflowing)"),
-]
-FIXED_SELECTS = {
-    'village_template.flag_type': FLAG_TYPE_OPTIONS,
-    'balancer.sender_order': SENDER_ORDER_OPTIONS,
-    'village.flag_type': FLAG_TYPE_OPTIONS,
-    'balancer.target_order': TARGET_ORDER_OPTIONS,
-    'balancer.fill_mode': FILL_MODE_OPTIONS,
-}
-
-
-def preprocess_fixed_select(key, value, options, village_id=None):
-    """A <select> with a fixed (value, label) option list, e.g. flag_type."""
-    vattr = (' data-village-id="%s"' % village_id) if village_id else ''
-    out = '<select data-type-option="%s"%s data-type="select" class="form-control">' % (key, vattr)
-    for val, label in options:
-        out += '<option value="%s"%s>%s</option>' % (
-            val, ' selected' if val == value else '', label)
-    out += '</select>'
-    return out
-
-
-def template_names(category):
-    """Available template names under templates/<category> (no extension)."""
-    tdir = os.path.join(DataReader.project_root(), 'templates', category)
-    try:
-        return sorted(
-            os.path.splitext(f)[0] for f in os.listdir(tdir)
-            if not f.startswith('.') and os.path.isfile(os.path.join(tdir, f)))
-    except OSError:
-        return []
-
-
-# The building/units fields hold a template name, or JSON false for "do
-# nothing in this village" (per-village off-switch under the master switch).
-TEMPLATE_SELECTS = {
-    'village.building': 'builder', 'village_template.building': 'builder',
-    'village.units': 'troops', 'village_template.units': 'troops',
-}
-
-
-def preprocess_template_select(key, value, category, village_id=None):
-    """A <select> of the available templates + an Off option (stored as
-    false). An unknown current value stays listed so it is not silently
-    replaced on the next save of a different field."""
-    known = template_names(category)
-    current = value if isinstance(value, str) else None
-    names = list(known)
-    if current and current not in names:
-        names.append(current)
-    vattr = (' data-village-id="%s"' % village_id) if village_id else ''
-    label = 'Off, do not %s in this village' % (
-        'build' if category == 'builder' else 'recruit')
-    out = '<select data-type-option="%s"%s data-type="select" class="form-control">' % (key, vattr)
-    out += '<option value="false"%s>%s</option>' % (
-        ' selected' if value is False else '', label)
-    for name in names:
-        out += '<option value="%s"%s>%s%s</option>' % (
-            html_escape(name, quote=True), ' selected' if name == current else '',
-            html_escape(name), '' if name in known else ' (missing template!)')
-    out += '</select>'
-    return out
-
-
-def control_for(key, value, village_id=None):
-    if key in TEMPLATE_SELECTS:
-        return preprocess_template_select(key, value, TEMPLATE_SELECTS[key], village_id)
-    if key in FIXED_SELECTS:
-        return preprocess_fixed_select(key, value, FIXED_SELECTS[key], village_id)
-    # bool is a subclass of int, so it must be checked first.
-    if isinstance(value, bool):
-        return pre_process_bool(key, value, village_id)
-    if isinstance(value, str):
-        return pre_process_string(key, value, village_id)
-    if isinstance(value, list):
-        return pre_process_list(key, value, village_id)
-    if isinstance(value, (int, float)):
-        return pre_process_number(key, value, village_id)
-    return ''
-
-
-def setting_row(key, control_html):
-    """Render a single setting as a label + help tooltip + control row."""
-    name = key.split('.')[-1] if '.' in key else key
-    name = (name[0].upper() + name[1:]).replace('_', ' ')
-    # village_template.* settings reuse the village.* help entries.
-    help_txt = help_file.get(key.replace('village_template', 'village'), '')
-    help_icon = ''
-    if help_txt:
-        help_icon = ('<span class="config-help" data-toggle="tooltip" '
-                     'data-placement="top" title="%s">?</span>' % html_escape(help_txt, quote=True))
-    return ('<div class="config-row">'
-            '<div class="config-row-label"><span class="config-row-name">%s</span>%s</div>'
-            '<div class="config-row-control">%s</div>'
-            '</div>') % (name, help_icon, control_html)
-
-
-def render_card(title, body):
-    header = '<div class="card-header">%s</div>' % title if title else ''
-    return '<div class="card config-card">%s<div class="card-body">%s</div></div>' % (header, body)
-
-
-def render_grouped(group_key, ctrl_prefix, fields, village_id=None):
-    """Render a config section's fields as grouped cards (helpfile.config_groups)."""
-    rows = {}
-    for parameter, value in fields.items():
-        if parameter in retired_settings:
-            continue
-        kvp = '%s.%s' % (ctrl_prefix, parameter)
-        rows[parameter] = setting_row(kvp, control_for(kvp, value, village_id))
-
-    groups = config_groups.get(group_key)
-    if not groups:
-        return render_card(None, ''.join(rows.values()))
-
-    out = ''
-    used = set()
-    for title, params in groups:
-        body = ''.join(rows[p] for p in params if p in rows)
-        used.update(p for p in params if p in rows)
-        if body:
-            out += render_card(title, body)
-    leftover = ''.join(rows[p] for p in rows if p not in used)
-    if leftover:
-        out += render_card('Other', leftover)
-    return out
-
-
-def _example_defaults():
-    """Sections/keys from config.example.json. Merged (display-only) into the
-    settings pages so options added to the bot after a world's config.json was
-    created still render with their default value - otherwise a new setting is
-    invisible until the key is added to the file by hand. Saving one persists
-    it to the world config via the normal config_set path."""
-    path = os.path.join(DataReader.project_root(), "config.example.json")
-    try:
-        with open(path) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return {}
-
-
-def _with_defaults(fields, example_section):
-    merged = dict(fields)
-    for key, default in (example_section or {}).items():
-        merged.setdefault(key, default)
-    return merged
-
-
-def pre_process_config():
-    config = sync()['config']
-    example = _example_defaults()
-    to_hide = ["build", "villages"]
-    sections = {}
-    # Whole sections added to the bot after this world's config.json was written
-    # (not just new keys inside an existing section) still get a tab, rendered
-    # from the example defaults. Saving any field creates the section for real.
-    names = list(config) + [s for s in example if s not in config]
-    for section in names:
-        if section in to_hide:
-            continue
-        current = config.get(section)
-        if current is None:
-            current = {}
-        elif not isinstance(current, dict):
-            continue
-        fields = _with_defaults(current, example.get(section))
-        if not fields:
-            continue
-        sections[section] = render_grouped(section, section, fields)
-    return sections
-
-
-# The configure-once-per-world sections, in the order a first-run wizard walks
-# them. Grouped here so they're out of the day-to-day Bot tab.
-SETUP_SECTIONS = ['server', 'world', 'notifications', 'reporting']
-
-
-def pre_process_setup():
-    """Render the set-once sections as (section, html) steps for the setup page."""
-    config = sync()['config']
-    example = _example_defaults()
-    steps = []
-    for section in SETUP_SECTIONS:
-        if section in config and isinstance(config[section], dict):
-            fields = _with_defaults(config[section], example.get(section))
-            steps.append((section, render_grouped(section, section, fields)))
-    return steps
-
-
-def pre_process_village_config(village_id):
-    config = sync()['config']
-    template = config.get('village_template', {}) or {}
-    # A village without settings of its own follows the template.
-    vcfg = (config.get('villages') or {}).get(village_id)
-    village_id = html_escape(village_id or "", quote=True)
-    # Display-only merge: show every template field, using the village's own
-    # value where it has one. Lets template keys added after a village was
-    # saved (e.g. farm_priority_pop_pct) still render. Nothing is persisted
-    # until the user actually edits a field.
-    merged = dict(template)
-    if isinstance(vcfg, dict):
-        merged.update(vcfg)
-    # Backfill keys added to the example template after this world's config was
-    # written (e.g. new scavenge unlock options) so they still render in
-    # settings before the bot's next config merge persists them.
-    for key, value in DataReader.example_village_template().items():
-        merged.setdefault(key, value)
-    return render_grouped('village_template', 'village', merged, village_id)
-
-
 def sync():
     reports = DataReader.cache_grab("reports")
     villages = DataReader.cache_grab("villages")
@@ -556,7 +303,15 @@ def sync():
 
 @app.route('/api/get', methods=['GET'])
 def get_vars():
-    return jsonify(sync())
+    return jsonify(without_secrets(sync()))
+
+
+def without_secrets(data):
+    """The same data without the Telegram token, which no page needs."""
+    config = dict(data.get("config") or {})
+    if (config.get("notifications") or {}).get("token"):
+        config["notifications"] = dict(config["notifications"], token="saved")
+    return dict(data, config=config)
 
 
 @app.route('/bot/start')
@@ -588,13 +343,6 @@ def world_create():
         bm.start(result["world"])
     result["started"] = bool(start)
     return jsonify(result)
-
-
-@app.route('/config', methods=['GET'])
-def get_config():
-    return render_template('config.html', data=sync(), config=pre_process_config(),
-                           helpfile=help_file, section_labels=section_labels,
-                           section_setup=section_setup)
 
 
 def noble_overview(data):
@@ -1239,13 +987,6 @@ def event_set():
     return jsonify({"ok": True})
 
 
-@app.route('/setup', methods=['GET'])
-def setup_page():
-    return render_template('setup.html', data=sync(), sections=pre_process_config(),
-                           helpfile=help_file, section_labels=section_labels,
-                           section_setup=section_setup)
-
-
 @app.route('/app/notification/test', methods=['POST'])
 def notification_test():
     """Send a test Telegram message using the selected world's saved config."""
@@ -1344,15 +1085,6 @@ def pre_process_village_detail(data, vid):
     }
 
 
-@app.route('/village', methods=['GET'])
-def get_village_config():
-    data = sync()
-    vid = request.args.get("id", None)
-    return render_template('village.html', data=data, config=pre_process_village_config(village_id=vid),
-                           detail=pre_process_village_detail(data, vid),
-                           current_select=vid, helpfile=help_file)
-
-
 @app.route('/map', methods=['GET'])
 def get_map():
     sync_data = sync()
@@ -1362,6 +1094,16 @@ def get_map():
         sync_data['villages'], mine=sync_data.get('bot') or {},
         current_village=request.args.get("center"))
     return render_template('map.html', data=sync_data, map=map_data)
+
+
+@app.route('/village', methods=['GET'])
+def get_village_config():
+    data = sync()
+    vid = request.args.get("id", None)
+    known = vid in ((data.get("config") or {}).get("villages") or {})
+    return render_template('village.html', data=data, village=vid if known else None,
+                           blocks=settings_page.village_blocks(vid, data.get("config")) if known else [],
+                           detail=pre_process_village_detail(data, vid))
 
 
 def _template_select_value(value):
@@ -1459,16 +1201,16 @@ def pre_process_overrides(data):
                                   'name': group.get('name'),
                                   'type': group.get('type'), 'count': held})
     total = len(rows)
-    summary = '{} of {} village{} override the global template.'.format(
-        overriding, total, '' if total == 1 else 's')
+    summary = '{} of {} village{} {} from the settings for all villages.'.format(
+        overriding, total, '' if total == 1 else 's', 'differs' if overriding == 1 else 'differ')
     return {
         'rows': rows,
         'summary': summary,
         'overriding': overriding,
         'total': total,
         # Options for the inline editors on the villages page.
-        'builder_templates': template_names('builder'),
-        'troop_templates': template_names('troops'),
+        'builder_templates': settings_page.template_names('builder'),
+        'troop_templates': settings_page.template_names('troops'),
         'building_default': config.get('building', {}).get('default') or 'purple_predator',
         'units_default': config.get('units', {}).get('default') or 'basic',
         # The account-wide gates behind these columns. A village reading "on"
@@ -1486,24 +1228,61 @@ def pre_process_overrides(data):
 @app.route('/villages', methods=['GET'])
 def get_village_overview():
     data = sync()
-    return render_template('villages.html', data=data, overrides=pre_process_overrides(data))
+    return render_template('villages.html', data=data, overrides=pre_process_overrides(data),
+                           overview=OverviewBuilder.build(data))
+
+
+def _new_template(folder, content=""):
+    """Create the template typed on the page. Returns its file name, or None."""
+    plain = os.path.basename((request.form.get('new') or "").strip())
+    if not plain or plain.startswith("."):
+        return None
+    if not plain.endswith('.txt'):
+        plain = "%s.txt" % plain
+    path = os.path.join(folder, plain)
+    if not os.path.exists(path):
+        with open(path, 'w') as ouf:
+            ouf.write(content)
+    return plain
+
+
+@app.route('/building', methods=['GET', 'POST'])
+def building_page():
+    if request.method == 'POST':
+        name = _new_template(BuildingTemplateManager.template_dir())
+        return redirect("/building?t=%s#templates" % quote(name) if name else "/building#templates")
+    return render_template('building.html', data=sync(), selected=request.args.get('t'),
+                           templates=BuildingTemplateManager.template_cache_list(),
+                           buildings=buildings)
+
+
+@app.route('/recruitment', methods=['GET', 'POST'])
+def recruitment_page():
+    if request.method == 'POST':
+        name = _new_template(UnitTemplateManager.template_dir(), "[]\n")
+        return redirect("/recruitment?t=%s#templates" % quote(name) if name else "/recruitment#templates")
+    selected = request.args.get('t')
+    return render_template('recruitment.html', data=sync(), selected=selected,
+                           templates=UnitTemplateManager.template_cache_list(),
+                           stages=UnitTemplateManager.template_get(selected) if selected else [],
+                           buildings=buildings, units=unit_list)
 
 
 @app.route('/building_templates', methods=['GET', 'POST'])
 def get_building_templates():
-    if request.form.get('new', None):
-        plain = os.path.basename(request.form.get('new'))
-        if not plain.endswith('.txt'):
-            plain = "%s.txt" % plain
-        tempfile = '../templates/builder/%s' % plain
-        if not os.path.exists(tempfile):
-            with open(tempfile, 'w') as ouf:
-                ouf.write("")
-    selected = request.args.get('t', None)
-    return render_template('templates.html',
-                           templates=BuildingTemplateManager.template_cache_list(),
-                           selected=selected,
-                           buildings=buildings)
+    return _moved_templates("/building")
+
+
+@app.route('/unit_templates', methods=['GET', 'POST'])
+def get_unit_templates():
+    return _moved_templates("/recruitment")
+
+
+def _moved_templates(page):
+    if request.method == 'POST':     # 307 sends the form along
+        return redirect(page, code=307)
+    name = request.args.get('t')
+    return redirect(page + ("?t=%s" % quote(name) if name else "") + "#templates")
 
 
 @app.route('/app/template/building/save', methods=['POST'])
@@ -1535,24 +1314,6 @@ def building_template_delete():
     if not name:
         return jsonify({"ok": False, "error": "missing name"})
     return jsonify({"ok": BuildingTemplateManager.template_delete(name)})
-
-
-@app.route('/unit_templates', methods=['GET', 'POST'])
-def get_unit_templates():
-    if request.form.get('new', None):
-        plain = os.path.basename(request.form.get('new'))
-        if not plain.endswith('.txt'):
-            plain = "%s.txt" % plain
-        path = UnitTemplateManager._template_path(plain)
-        if not os.path.exists(path):
-            UnitTemplateManager.template_save(plain, [])
-    selected = request.args.get('t', None)
-    return render_template('unit_templates.html',
-                           templates=UnitTemplateManager.template_cache_list(),
-                           selected=selected,
-                           stages=UnitTemplateManager.template_get(selected) if selected else [],
-                           buildings=buildings,
-                           units=unit_list)
 
 
 # Keys a stage owns directly; anything else (e.g. legacy "farm"/"stable") is passed
@@ -1715,13 +1476,58 @@ def quick_set():
     if key not in QUICK_TOGGLES:
         return jsonify({"ok": False, "error": "unknown toggle"})
     if key in PER_VILLAGE_TOGGLES:
-        # Per-village setting: apply everywhere so the toggle is account-wide.
-        DataReader.broadcast_village_set(PER_VILLAGE_TOGGLES[key], value)
+        # All villages, except the ones that differ on purpose.
+        DataReader.template_set(QUICK_TOGGLES[key][1], value)
     else:
         DataReader.config_set(parameter=QUICK_TOGGLES[key][1], value=value)
     if key in ALSO_SET:
         DataReader.config_set(parameter=ALSO_SET[key], value=value)
-    return jsonify({"ok": True})
+    return jsonify({"ok": True, "key": QUICK_TOGGLES[key][1]})
+
+
+@app.route('/app/setting', methods=['POST'])
+def setting_save():
+    """Save one setting and answer with how it looks now. Expects JSON: key and
+    one of value (text), reset, everyone (make all villages the same) or look
+    (change nothing). With village it is about that village only."""
+    body = request.get_json(silent=True) or {}
+    key, village = str(body.get("key") or ""), body.get("village")
+    config = DataReader.config_grab()
+    setting = settings.find(key, config)
+    if setting is None or village and not setting.per_village:
+        raise BadSetting("there is no setting called %s" % key)
+    message = "Saved"
+    if body.get("look"):
+        pass
+    elif village:
+        value = body.get("value")
+        if body.get("reset"):
+            value, message = settings.value_of(setting, config), "Follows all villages again"
+            value = value if isinstance(value, str) else json.dumps(value)
+        if not DataReader.village_config_set(str(village), key[len(settings.VILLAGE):], value):
+            raise BadSetting("village %s has no settings of its own yet" % village)
+    else:
+        value, everyone = body.get("value"), bool(body.get("everyone"))
+        if body.get("reset"):
+            value, message = setting.default, "Back to the default"
+        elif everyone:
+            value, message = settings.value_of(setting, config), "All villages are the same now"
+        if not isinstance(value, str):
+            value = "" if value is None else json.dumps(value)
+        if setting.per_village:
+            DataReader.template_set(key, value, everyone=everyone)
+        else:
+            DataReader.config_set(key, value)
+    view = settings_page.view(setting, DataReader.config_grab(), village)
+    macros = app.jinja_env.get_template("_ui.html").module
+    return jsonify({"ok": True, "message": message, "value": view["raw"],
+                    "village": village, "html": str(macros.setting(view))})
+
+
+@app.route('/app/setting/index', methods=['GET'])
+def setting_index():
+    """Every setting with its name, help and address, for the search."""
+    return jsonify(settings_page.index())
 
 
 # Per-village scavenging parameters that the Farms page broadcasts account-wide.
@@ -1902,7 +1708,7 @@ def mass_scavenge_state(config):
 @app.route('/farms', methods=['GET'])
 def get_farms():
     data = sync()
-    return render_template('farms.html', data=data, helpfile=help_file,
+    return render_template('farms.html', data=data,
                            farms=farm_settings_state(),
                            playerfarms=PlayerFarmOverview.build(data))
 
@@ -2245,19 +2051,6 @@ def tw_proxy(subpath=''):
     return Response(html, content_type="text/html; charset=utf-8")
 
 
-@app.route('/', methods=['GET'])
-def get_home():
-    session = DataReader.get_session()
-    data = sync()
-    return render_template('bot.html', data=data, session=session,
-                           overview=OverviewBuilder.build(data),
-                           quick=quick_settings_state(),
-                           groups=DataReader.groups_status(),
-                           flags=DataReader.flags_status(),
-                           portal_domain=DataReader.portal_domain(),
-                           portal_saved=bool(DataReader.portal_cookies_get()))
-
-
 def _bot_log_path(world):
     """Return the bot's live rotating log (cache/twb.log) for a world.
 
@@ -2272,6 +2065,105 @@ def _bot_log_path(world):
     if key:
         return os.path.join(wd, "worlds", key, "cache", "twb.log")
     return os.path.join(wd, "cache", "twb.log")
+
+
+@app.route('/', methods=['GET'])
+def get_home():
+    data = sync()
+    overview = OverviewBuilder.build(data)
+    # Whoever is hit first comes first.
+    overview["active_incoming"].sort(key=lambda v: min(
+        [c["arrival"] for c in v["commands"] if c.get("arrival")] or [float("inf")]))
+    return render_template('bot.html', data=data, overview=overview,
+                           attention=overview_attention(data, overview),
+                           groups=DataReader.groups_status(),
+                           flags=DataReader.flags_status(), session=session_info())
+
+
+def session_info():
+    """What the pages may know about the session: never the cookie itself."""
+    session = DataReader.get_session()
+    endpoint = session.get("endpoint")
+    return {"saved": bool(session.get("cookies")), "expired": DataReader.session_logged_out(),
+            "pasted": DataReader.session_pasted(),
+            "endpoint": endpoint if endpoint and endpoint != "None" else "",
+            "portal_domain": DataReader.portal_domain(),
+            "portal_saved": bool(DataReader.portal_cookies_get())}
+
+
+def overview_attention(data, overview):
+    """What on the Overview asks for the user: things to do, and villages to look at."""
+    config = data.get("config") or {}
+    attacked = {str(v["id"]) for v in overview["active_incoming"]}
+    builds = settings.value_of(settings.SETTINGS["building.manage_buildings"], config)
+    own = config.get("villages") or {}
+    villages, full, idle = [], 0, 0
+    for v in overview["villages"]:
+        reasons = []
+        if str(v["id"]) in attacked:
+            reasons.append("under attack")
+        if (v.get("storage_pct") or 0) >= 95:
+            reasons.append("warehouse %d%% full" % v["storage_pct"])
+            full += 1
+        if builds and v.get("storage_max") and not v.get("queue_ingame") \
+                and (own.get(str(v["id"])) or {}).get("building", True) is not False:
+            reasons.append("builds nothing")
+            idle += 1
+        if reasons:
+            villages.append({"id": v["id"], "name": v["name"], "location": v.get("location"),
+                             "why": reasons, "attacked": str(v["id"]) in attacked})
+    # The soonest attack first, then the villages with the most to look at.
+    order = [str(v["id"]) for v in overview["active_incoming"]]
+    villages.sort(key=lambda v: (order.index(str(v["id"])) if v["attacked"] else len(order),
+                                 -len(v["why"])))
+    todo = []
+
+    def add(icon, title, text, url):
+        todo.append({"icon": icon, "title": title, "text": text, "url": url})
+
+    def many(n, word):
+        return "%d %s%s" % (n, word, "" if n == 1 else "s")
+    lost = [c for c in DataReader.schedule_grab() if c.get("status") in ("failed", "missed")]
+    if lost:
+        add("attack", many(len(lost), "planned command") + " did not go", "Look at them in the scheduler",
+            "/attacks#scheduler")
+    stopped = [f for f in DataReader.playerfarm_grab() if f.get("status") == "stopped"]
+    if stopped:
+        add("farms", many(len(stopped), "player farm") + " stopped", "The bot stopped them after a bad report",
+            "/farms#players")
+    if full:
+        balancing = settings.value_of(settings.SETTINGS["balancer.enabled"], config)
+        add("warehouse", many(full, "warehouse") + " almost full",
+            "Resource balancing is on" if balancing else "Resource balancing is off", "/balancer")
+    if idle:
+        add("building", many(idle, "village") + (" builds" if idle == 1 else " build") + " nothing",
+            "The template is finished, or resources are short", "/villages")
+    return {"todo": todo, "villages": villages[:10], "more": max(0, len(villages) - 10)}
+
+
+@app.route('/session', methods=['GET'])
+def session_page():
+    return render_template('session.html', data=sync(), session=session_info())
+
+
+@app.route('/settings', methods=['GET'])
+def settings_home():
+    return render_template('settings.html', data=sync())
+
+
+@app.route('/setup', methods=['GET'])
+def setup_page():
+    return redirect("/settings")
+
+
+@app.route('/config', methods=['GET'])
+def config_page():
+    """The old page with every setting had a tab per section (/config#farms).
+    A server never sees the part after the #, so a small page sends you on."""
+    moved = {section: settings.BLOCKS[id]["page"] + ("#" + settings.BLOCKS[id]["pane"]
+                                                     if settings.BLOCKS[id]["pane"] else "")
+             for section, id in settings.HOME_OF.items()}
+    return render_template('moved.html', moved=moved)
 
 
 @app.route('/logs', methods=['GET'])
@@ -2312,7 +2204,7 @@ def config_set():
                                              value=request.args.get("value", None)):
             raise BadSetting("village %s has no settings of its own yet" % vid)
 
-    return jsonify(sync())
+    return jsonify(without_secrets(sync()))
 
 
 def _is_local_host(host):

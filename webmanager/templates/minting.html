@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Coin minting{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	/* Three resource figures where the tile design expects one number. Sized
@@ -8,22 +9,16 @@
 	   is worse than one that runs to two lines. */
 	.stat .v.res-triple { font-size: 17px; line-height: 1.3; white-space: normal; }
 </style>
-<p class="text-muted small mt-1">
-	Coins buy noble limits, and minting them is a logistics job: one village holds the
-	coin-cost flag, the game mints there automatically for eight hours at a time, and the
-	only recurring work is keeping its warehouse full. That is what this does — every
-	{{ mint.interval }} minutes it opens that village's <em>grondstoffen opvragen</em>
-	screen and asks the rest of the account for what it can spare.
-	It never mints, never switches on auto-minting and never moves a flag.
-</p>
-
+<div class="stackv">
+{% call about() %}<p>Coins raise your noble limit. One village holds the flag for cheaper coins and the game mints there by itself for eight hours at a time. The only work left is keeping its warehouse full. The bot opens the page for requesting resources in that village and asks your other villages for what they can spare. It never mints, never starts automatic minting and never moves a flag.</p>{% endcall %}
+{{ settings_block('minting') }}
 {% if not mint.village_id %}
 <div class="alert alert-warning py-2">
-	<strong>No coin village set.</strong> Pick the village that holds your coin-cost flag below.
+	<strong>No coin village set.</strong> Pick the village with your coin flag above.
 </div>
 {% elif mint.village_missing %}
 <div class="alert alert-danger py-2">
-	<strong>Village {{ mint.village_id }} is not one the bot manages</strong> — check the setting below.
+	<strong>Village {{ mint.village_id }} is not one the bot manages</strong> — check the setting above.
 </div>
 {% endif %}
 
@@ -35,10 +30,6 @@
 				{% if mint.last_run %} · last run {{ mint.last_run|ago }}{% endif %}</small></span>
 		<span class="ml-auto d-flex align-items-center" style="gap:.4rem">
 			<button class="btn btn-sm" id="m_now">Request now</button>
-			<button class="btn btn-sm {{ 'btn-live' if mint.enabled else 'btn-danger' }}"
-				id="m_toggle" data-on="{{ '1' if mint.enabled else '0' }}"
-				data-every="{{ mint.interval }}">
-				{{ 'Sending every %d min'|format(mint.interval) if mint.enabled else 'Not sending' }}</button>
 			{% if mint.next_run %}
 			<small class="text-muted" id="m_next" data-at="{{ mint.next_run }}">next run …</small>
 			{% endif %}
@@ -79,53 +70,7 @@
 </div>
 
 <div class="row">
-	<div class="col-lg-5 mb-3">
-		<div class="card h-100">
-			<div class="card-header py-2"><strong>Settings</strong></div>
-			<div class="card-body py-2">
-				<div class="form-group mb-2">
-					<label class="small mb-1">Coin village</label>
-					<select class="form-control form-control-sm m-set" data-key="minting.village">
-						<option value="">— pick one —</option>
-						{% for v in mint.villages %}
-						<option value="{{ v.id }}" {{ 'selected' if v.id == mint.village_id }}>{{ v.name }}</option>
-						{% endfor %}
-					</select>
-				</div>
-				<div class="form-group mb-2">
-					<label class="small mb-1">Take resources from</label>
-					<select class="form-control form-control-sm m-set" data-key="minting.group">
-						{% for g in mint.groups %}
-						<option value="{{ g.id }}" {{ 'selected' if g.id|string == mint.group }}>{{ g.name }}</option>
-						{% endfor %}
-					</select>
-					<small class="text-muted">A group when only the big villages should be emptied.</small>
-				</div>
-				<div class="form-row">
-					<div class="form-group col-6 mb-2">
-						<label class="small mb-1">Ask in</label>
-						<select class="form-control form-control-sm m-set" data-key="minting.ratio">
-							<option value="coin" {{ 'selected' if mint.ratio == 'coin' }}>Coin ratio</option>
-							<option value="even" {{ 'selected' if mint.ratio == 'even' }}>Equal amounts</option>
-						</select>
-					</div>
-					<div class="form-group col-6 mb-2">
-						<label class="small mb-1">Every (minutes)</label>
-						<input type="number" min="5" class="form-control form-control-sm m-set"
-							data-key="minting.interval_minutes" value="{{ mint.interval }}">
-					</div>
-				</div>
-				<div class="form-group mb-1">
-					<label class="small mb-1">Leave behind in each village</label>
-					<input type="number" min="0" step="1000" class="form-control form-control-sm m-set"
-						data-key="minting.keep" value="{{ mint.keep }}">
-					<small class="text-muted">Per resource, so the senders can still build and recruit.</small>
-				</div>
-				<div id="m_saved" class="small" style="color:var(--moss); display:none">Saved — applies on the next run.</div>
-			</div>
-		</div>
-	</div>
-	<div class="col-lg-7 mb-3">
+	<div class="col-12 mb-3">
 		<div class="card h-100">
 			<div class="card-header py-2"><strong>Last run</strong>
 				<small class="text-muted ml-2">
@@ -160,30 +105,18 @@
 			</div>
 			{% else %}
 			<div class="card-body py-2 small text-muted">
-				Nothing yet. {% if not mint.enabled %}Switch on <em>Feeding it</em>, or press
+				Nothing yet. {% if not mint.enabled %}Switch it on above, or press
 				<em>Request now</em> for a single run.{% else %}The bot runs on its next cycle.{% endif %}
 			</div>
 			{% endif %}
 		</div>
 	</div>
 </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
-document.querySelectorAll('.m-set').forEach(el => {
-	el.addEventListener('change', function() {
-		fetch('/app/config/set?parameter=' + encodeURIComponent(this.dataset.key) +
-			'&value=' + encodeURIComponent(this.value))
-			.then(r => r.json().then(d => { if (!r.ok) throw d.error; }))
-			.then(() => {
-				const note = document.getElementById('m_saved');
-				note.style.display = '';
-				setTimeout(() => { note.style.display = 'none'; }, 2500);
-			})
-			.catch(why => alert('Not saved: ' + why));
-	});
-});
 /* A countdown says "it is running" far better than a colour does. */
 (function() {
 	const el = document.getElementById('m_next');
@@ -202,18 +135,6 @@ document.getElementById('m_now').onclick = function() {
 	fetch('/app/minting/run').then(r => r.json()).then(d => {
 		btn.textContent = d && d.ok ? 'Queued for the next cycle' : 'Could not queue';
 	});
-};
-document.getElementById('m_toggle').onclick = function() {
-	const next = this.getAttribute('data-on') === '1' ? '0' : '1', btn = this;
-	fetch('/app/quick/set?key=mint&value=' + (next === '1' ? 'true' : 'false'))
-		.then(r => r.json()).then(d => {
-			if (!d || !d.ok) return;
-			btn.setAttribute('data-on', next);
-			btn.textContent = next === '1'
-				? 'Sending every ' + btn.dataset.every + ' min' : 'Not sending';
-			btn.classList.toggle('btn-live', next === '1');
-			btn.classList.toggle('btn-danger', next !== '1');
-		});
 };
 </script>
 {% endblock %}

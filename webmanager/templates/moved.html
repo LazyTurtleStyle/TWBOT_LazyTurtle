@@ -1,0 +1,12 @@
+{% extends "shell.html" %}
+{% block title %}Settings moved{% endblock %}
+{% block content %}
+<p>Every setting now lives on the page of its own feature. Use Find a setting at the top, or go to:</p>
+<ul>{% for name, url in moved|dictsort %}<li><a href="{{ url }}">{{ name|replace('_', ' ')|capitalize }}</a></li>{% endfor %}</ul>
+<script>
+(function () {
+	var moved = {{ moved|tojson }}, section = location.hash.slice(1);
+	location.replace(moved[section] || '/settings');
+})();
+</script>
+{% endblock %}

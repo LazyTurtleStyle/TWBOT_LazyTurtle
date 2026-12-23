@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Resource balancing{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.bal-table td, .bal-table th { padding: .3rem .55rem; vertical-align: middle; }
@@ -12,26 +13,9 @@
 	.bal-set dd { margin-bottom: .35rem; color: var(--ink-dim); }
 </style>
 
-<p class="text-muted small mt-1">
-	Your big villages push resources to your small ones. This is the in-game <em>send resources</em>
-	screen between your own villages &mdash; no trade ratio, no counter-party, just merchants moving
-	goods. How much is sent is decided by how full the <strong>receiver</strong> is, never by what the
-	sender can spare, so a rim village with a tiny warehouse never overflows.
-</p>
-<p class="text-muted small">
-	The hard part is that a delivery already on the road is invisible to the receiver's own snapshot,
-	so several senders in a row would each fill the same empty warehouse again. Every send is
-	therefore written down together with the moment it lands, and anything still flying counts as
-	already delivered. That bookkeeping is what this page shows.
-</p>
-
-{% if not bal.enabled %}
-<div class="alert alert-secondary py-2 small">
-	Balancing is <strong>off</strong> (<a href="/config#balancer">balancer.enabled</a>). Nothing is
-	sent. Whatever is below is history from when it last ran.
-</div>
-{% endif %}
-
+<div class="stackv">
+{% call about() %}<p>This uses the page for sending resources between your own villages. How much is sent depends on the room in the warehouse of the receiver, so a small village never overflows. Everything that is still on its way counts as delivered already, so several villages never fill the same warehouse twice.</p>{% endcall %}
+{{ settings_block('balancing') }}
 <div class="stats mb-3">
 	<div class="stat"><div class="v {{ 'gold' if bal.inflight }}">{{ bal.inflight|length }}</div>
 		<div class="k">Convoys in the air</div>
@@ -70,7 +54,7 @@
 				</td>
 				<td class="text-right mono">{{ f.total|comma }}</td>
 				<td class="small text-muted">{{ f.sent|ago }}</td>
-				<td class="mono"><span class="inc-eta" data-arrival="{{ f.arrival }}">{{ f.arrival|ts }}</span></td>
+				<td class="mono"><span data-left="{{ f.arrival }}" data-done="landed">{{ f.arrival|ts }}</span></td>
 			</tr>
 			{% endfor %}
 			</tbody>
@@ -153,26 +137,5 @@
 </div>
 {% endif %}
 
-<div class="card">
-	<div class="card-header py-2"><strong>Settings in force</strong>
-		<small class="text-muted ml-2"><a href="/config#balancer">change them</a></small></div>
-	<div class="card-body py-2">
-		<div class="row small bal-set">
-			<div class="col-md-6"><dl class="mb-0">
-				<dt>Boost small villages</dt><dd>{{ 'on' if bal.settings.get('boost_small', True) else 'off' }}</dd>
-				<dt>Even out wood/clay/iron</dt><dd>{% if bal.settings.get('ratio_balance') %}on &middot; a resource {{ bal.settings.get('ratio_margin_pct', 20) }}% off a village's own average is evened out{% else %}off{% endif %}</dd>
-				<dt>Sends once it is over</dt><dd>{{ bal.settings.sender_min_points|comma if bal.settings.sender_min_points else '—' }} points</dd>
-				<dt>Receives while under</dt><dd>{{ bal.settings.receiver_max_points|comma if bal.settings.receiver_max_points else '—' }} points</dd>
-				<dt>Fills the receiver to</dt><dd>{{ bal.settings.target_fill_pct or '—' }}% of its own warehouse, {{ bal.settings.fill_mode or '—' }}</dd>
-				<dt>Sender keeps back</dt><dd>{{ bal.settings.sender_keep|comma if bal.settings.sender_keep else 'nothing' }} per resource, on top of what its own queue is short of</dd>
-			</dl></div>
-			<div class="col-md-6"><dl class="mb-0">
-				<dt>Who sends / who is served first</dt><dd>{{ bal.settings.sender_order or '—' }} / {{ bal.settings.target_order or '—' }}</dd>
-				<dt>Between sends from one village</dt><dd>{{ bal.settings.send_cooldown_minutes or '—' }} minutes</dd>
-				<dt>Deliveries per receiver per window</dt><dd>{{ bal.settings.max_sends_per_receiver or '—' }}</dd>
-				<dt>Merchants kept free for trading</dt><dd>{{ bal.settings.reserve_merchants or 0 }}</dd>
-			</dl></div>
-		</div>
-	</div>
 </div>
 {% endblock %}

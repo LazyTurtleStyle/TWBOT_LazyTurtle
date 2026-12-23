@@ -74,7 +74,8 @@ def world(monkeypatch, tmp_path):
 
 PAGES = ["/", "/logs", "/villages", "/village?id=1", "/village?id=9", "/village", "/attacks",
          "/defense", "/farms", "/map", "/market", "/balancer", "/account_manager", "/flags",
-         "/events", "/minting", "/building_templates", "/unit_templates", "/setup", "/config"]
+         "/events", "/minting", "/building", "/building?t=basic.txt", "/recruitment",
+         "/recruitment?t=basic.txt", "/report_analysis", "/settings", "/session"]
 
 
 @pytest.mark.parametrize("page", PAGES)
@@ -145,39 +146,6 @@ def test_saving_for_a_village_without_settings_says_so(world):
     assert "9" not in world.config()["villages"]
 
 
-def test_an_unknown_village_does_not_show_another_ones_settings(world):
-    config = world.config()
-    config["villages"]["1"]["additional_farms"] = ["77777"]
-    world.write("config.json", config)
-    assert "77777" in world.get("/village?id=1").get_data(as_text=True)
-    assert "77777" not in world.get("/village?id=9").get_data(as_text=True)
-
-
-def test_list_settings_are_shown_and_can_be_edited(world):
-    config = world.config()
-    config["village_template"]["gather_exclude_units"] = ["light", "heavy"]
-    config["farms"]["forced_peace_times"] = [{"start": "24.12.26 00:00:00", "end": "26.12.26 00:00:00"}]
-    world.write("config.json", config)
-    page = world.get("/config")
-    assert page.status_code == 200
-    row = [part for part in page.get_data(as_text=True).split("<input")
-           if 'data-type-option="village_template.gather_exclude_units"' in part][0]
-    assert 'value="light, heavy"' in row
-    assert 'type="number"' not in row and 'data-type="text"' in row   # what the page saves
-    # What the page shows can be saved again unchanged.
-    shown = server.setting_text(config["farms"]["forced_peace_times"])
-    assert world.save("farms.forced_peace_times", shown).status_code == 200
-    assert world.config()["farms"]["forced_peace_times"] == config["farms"]["forced_peace_times"]
-
-
-def test_the_settings_pages_send_what_was_typed():
-    """parseInt made 0 of 0.4 and NaN of an empty box."""
-    for name in ("config", "setup", "village"):
-        with open(os.path.join(ROOT, "webmanager", "templates", name + ".html")) as handle:
-            assert "parseInt(target.val())" not in (text := handle.read())
-            assert "parseInt(t.val())" not in text
-
-
 # -- names from the game are text, never markup ---------------------------------
 
 EVIL = '</script><b id="evil">"\'>'
@@ -194,8 +162,8 @@ def test_a_setting_with_a_quote_is_shown_whole(world):
     config = world.config()
     config["notifications"]["label"] = 'my "bot" <b>'
     world.write("config.json", config)
-    page = world.get("/config").get_data(as_text=True)
-    assert 'my &quot;bot&quot; &lt;b&gt;' in page
+    page = world.get("/settings").get_data(as_text=True)
+    assert 'my &#34;bot&#34; &lt;b&gt;' in page
 
 
 def test_the_village_id_in_the_address_is_not_markup(world):

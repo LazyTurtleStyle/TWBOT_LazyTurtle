@@ -1,0 +1,49 @@
+{% extends "shell.html" %}
+{% from "_ui.html" import settings_block %}
+{% block title %}Settings{% endblock %}
+{% block content %}
+<div class="stackv">
+	<p class="muted">Settings for the whole bot. The settings of a feature are on its own page.</p>
+	{{ settings_block('timing') }}
+	{{ settings_block('notifications') }}
+	<div class="panel"><div class="panel-body">
+		<details class="about"><summary>Set up Telegram</summary><ol>
+			<li>In Telegram, open <b>@BotFather</b>, send <code>/newbot</code> and copy the token it gives you.</li>
+			<li>Make a group or channel and add your new bot to it. In a channel, make it an admin.</li>
+			<li>Ask <b>@getidsbot</b> in that chat for the chat number. It usually starts with <code>-100</code>.</li>
+			<li>Fill in both above, switch notifications on and send a test message.</li></ol></details>
+		<button type="button" class="btn" id="testmsg">Send a test message</button>
+	</div></div>
+	{{ settings_block('world') }}
+	{{ settings_block('log') }}
+	<section class="feature" id="addworld"><header><div><h2>Add a world</h2><p>Makes a new folder with its own settings, next to the worlds you have.</p></div></header>
+		<div class="srows">
+			<div class="srow"><div class="sl"><label for="nw_url">Address of the game</label><p>Open the world in your browser and copy the address.</p></div><div class="sc"><input id="nw_url" placeholder="https://nl99.tribalwars.nl/game.php"></div></div>
+			<div class="srow"><div class="sl"><label for="nw_ua">Browser name</label><p>The browser your cookie comes from. Leave it as it is when that is this browser.</p></div><div class="sc"><input id="nw_ua"></div></div>
+			<div class="srow"><div class="sl"><label for="nw_cookie">Cookie</label><p>Optional. You can also paste it later on the Session page.</p></div><div class="sc"><input id="nw_cookie" autocomplete="off"></div></div>
+			<div class="srow k-switch"><div class="sl"><label for="nw_start">Start the bot right away</label></div><div class="sc"><input type="checkbox" id="nw_start" checked style="width:22px;height:22px"></div></div>
+			<div class="srow"><div></div><button type="button" class="btn btn-ember" id="nw_go">Add this world</button></div>
+		</div></section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+document.getElementById('testmsg').onclick = function () {
+	var btn = this; btn.disabled = true; ui.toast('Sending');
+	ui.post('/app/notification/test').then(function () { ui.toast('Sent. Check your Telegram chat'); })
+		.catch(function (e) { ui.toast('Not sent: ' + e.message, true); }).finally(function () { btn.disabled = false; });
+};
+document.getElementById('nw_ua').value = navigator.userAgent;
+document.getElementById('nw_go').onclick = function () {
+	var get = function (id) { return document.getElementById(id); };
+	if (!get('nw_url').value.trim()) { ui.toast('Fill in the address of the game first', true); return; }
+	fetch('/app/world/create', {method: 'POST', body: new URLSearchParams({url: get('nw_url').value.trim(), user_agent: get('nw_ua').value,
+		cookie: get('nw_cookie').value, start: get('nw_start').checked ? '1' : '0'})})
+		.then(function (r) { return r.json(); }).then(function (d) {
+			if (!d.ok) throw new Error(d.error || 'unknown reason');
+			ui.toast('Added ' + d.world);
+			setTimeout(function () { location.href = '/world/select?world=' + encodeURIComponent(d.world); }, 900);
+		}).catch(function (e) { ui.toast('Not added: ' + e.message, true); });
+};
+</script>
+{% endblock %}

@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Events{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.ev-bar { height: 8px; border-radius: 4px; background: var(--surface-2);
@@ -17,13 +18,9 @@
 	.ev-hist-detail > td { background: rgba(0,0,0,.18); }
 </style>
 
-<p class="text-muted small mt-1">
-	The weekly in-game event. Its energy bar refills on a timer and <strong>stops refilling
-	once it is full</strong>, so every hour it sits capped is an action thrown away — which is
-	the whole reason to hand it to the bot. The event is noticed from a page the bot already
-	loads, so a week without one costs nothing.
-</p>
-
+<div class="stackv">
+{% call about() %}<p>The energy for the event fills up by itself and stops when the bar is full, so every hour it stays full is an action lost. The bot sees which event is running from a page it already reads.</p>{% endcall %}
+{{ settings_block('events') }}
 {% if not ev.current %}
 <div class="card mb-3">
 	<div class="card-body">
@@ -47,9 +44,6 @@
 			</small></span>
 		<span class="ml-auto d-flex align-items-center" style="gap:.5rem">
 			<button class="btn btn-sm" id="ev-refresh" data-screen="{{ c.screen }}">Refresh from game</button>
-			<button class="btn btn-sm {{ 'btn-success' if ev.auto_play else 'btn-danger' }}"
-				id="ev-auto" data-on="{{ '1' if ev.auto_play else '0' }}">
-				{{ 'Playing for you' if ev.auto_play else 'Not playing' }}</button>
 		</span>
 	</div>
 	<div class="card-body py-2">
@@ -257,17 +251,6 @@
 		<div class="card mb-3">
 			<div class="card-header py-2 d-flex align-items-center flex-wrap" style="gap:.5rem">
 				<strong>The anvil</strong>
-				<span class="ml-auto d-flex align-items-center" style="gap:.5rem">
-					<select class="form-control form-control-sm" id="ev-priority" style="width:auto">
-						{% for key, label in ev.craft_profiles %}
-						<option value="{{ key }}" {{ 'selected' if key == ev.craft_priority }}>{{ label }}</option>
-						{% endfor %}
-					</select>
-					<button class="btn btn-sm {{ 'btn-success' if ev.craft_spare else 'btn-danger' }}" id="ev-spare"
-						data-on="{{ '1' if ev.craft_spare else '0' }}"
-						title="Metals no target needs are crafted anyway: every craft moves the event pass and the daily ranking">
-						{{ 'Spare metals: craft' if ev.craft_spare else 'Spare metals: keep' }}</button>
-				</span>
 			</div>
 			<div class="card-body py-2">
 				<div class="mb-2">
@@ -535,6 +518,7 @@
 {% endif %}
 
 <div class="alert alert-success" id="ev-toast" style="position:fixed;bottom:1rem;right:1rem;z-index:1050;display:none"></div>
+</div>
 {% endblock %}
 
 {% block scripts %}
@@ -587,17 +571,6 @@ $(function () {
 			}).catch(function () { btn.disabled = false; evToast('Could not ask the bot'); });
 	};
 
-	function evSet(key, value) {
-		return fetch('/app/event/set?key=' + key + '&value=' + encodeURIComponent(value))
-			.then(function (r) { return r.json(); })
-			.then(function (resp) { if (!resp || !resp.ok) throw 0; return resp; });
-	}
-	var priority = document.getElementById('ev-priority');
-	if (priority) priority.onchange = function () {
-		evSet('craft_priority', this.value)
-			.then(function () { evToast('Targets change from the next cycle'); })
-			.catch(function () { evToast('Could not change the targets'); });
-	};
 	Array.prototype.forEach.call(document.querySelectorAll('.ev-limit'), function (input) {
 		input.onchange = function () {
 			var value = this.value.trim();
@@ -611,31 +584,6 @@ $(function () {
 				.catch(function () { evToast('Could not save the limit'); });
 		};
 	});
-	var spare = document.getElementById('ev-spare');
-	if (spare) spare.onclick = function () {
-		var next = this.getAttribute('data-on') === '1' ? '0' : '1', btn = this;
-		evSet('craft_spare', next === '1' ? 'true' : 'false').then(function () {
-			btn.setAttribute('data-on', next);
-			btn.textContent = next === '1' ? 'Spare metals: craft' : 'Spare metals: keep';
-			btn.classList.toggle('btn-success', next === '1');
-			btn.classList.toggle('btn-danger', next !== '1');
-		}).catch(function () { evToast('Could not change the switch'); });
-	};
-
-	var auto = document.getElementById('ev-auto');
-	if (auto) auto.onclick = function () {
-		var next = this.getAttribute('data-on') === '1' ? '0' : '1', btn = this;
-		fetch('/app/quick/set?key=event&value=' + (next === '1' ? 'true' : 'false'))
-			.then(function (r) { return r.json(); })
-			.then(function (resp) {
-				if (!resp || !resp.ok) throw 0;
-				btn.setAttribute('data-on', next);
-				btn.textContent = next === '1' ? 'Playing for you' : 'Not playing';
-				btn.classList.toggle('btn-success', next === '1');
-				btn.classList.toggle('btn-danger', next !== '1');
-				evToast(next === '1' ? 'The bot will play from the next cycle' : 'Stopped playing');
-			}).catch(function () { evToast('Could not change the switch'); });
-	};
 });
 </script>
 {% endblock %}

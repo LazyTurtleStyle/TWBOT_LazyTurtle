@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Defense{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.def-table th, .def-table td { padding: .4rem .6rem; vertical-align: middle; }
@@ -334,6 +335,7 @@
 		{% if not defense.total_def_sum %}<span class="text-muted">No defensive troops at home.</span>{% endif %}
 	</div>
 </div>
+<div class="mt-3">{{ settings_block('incoming', defense.total_incoming ~ ' attacks on the way.') }}</div>
 </div><!-- /pane-overview -->
 
 <!-- One village at a time. With a hundred villages the account-wide table is
@@ -851,6 +853,7 @@
 		<button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('snipe-options').style.display='none'">Close</button>
 	</div>
 </div>
+<div class="mt-3">{{ settings_block('snipes') }}</div>
 </div><!-- /pane-snipe -->
 
 <div id="pane-tribesnipe" style="display:none">
@@ -946,7 +949,8 @@
 
 <div id="pane-dodge" style="display:none">
 {% set ds = dodge.settings %}
-<p class="text-muted small mt-1">Keeps a village's troops alive through the attacks you mark. Rename an incoming attack so its
+<div class="stackv" style="margin-bottom:18px">
+{% call about() %}<p>Keeps a village's troops alive through the attacks you mark. Rename an incoming attack so its
 	name contains <code>{{ ds.trigger or '—' }}</code> (in game, or with the tag box on the Overview and
 	Village tabs) and the bot takes <strong>everything at home</strong> out {{ ds.leave_before_seconds }}s before
 	it lands, as support to the nearest village of yours that is far enough away, and cancels halfway
@@ -965,56 +969,14 @@
 	too late: tag early, or tag here.
 	A <strong>don't dodge</strong> here is not forever either: while the attack is still on its way the
 	row keeps a <strong>dodge after all</strong> button, which plans the dodge again from the names as
-	they stand &mdash; for when what looked like a wall of fakes turns out to carry real clears.</p>
-
+	they stand &mdash; for when what looked like a wall of fakes turns out to carry real clears.</p>{% endcall %}
 {% if not ds.enabled and dodge.tagged %}
 <div class="alert alert-warning py-2 small">Dodging is <strong>off</strong>, and {{ dodge.tagged|length }}
 	incoming attack{{ '' if dodge.tagged|length == 1 else 's' }} carr{{ 'ies' if dodge.tagged|length == 1 else 'y' }}
-	the trigger. Nothing will leave until you switch it on below.</div>
+	the trigger. Nothing will leave until you switch it on.</div>
 {% endif %}
 
-<div class="card mb-3">
-	<div class="card-header py-2"><strong>Settings</strong>
-		<small class="text-muted">saved as you change them &middot; also under Settings &rarr; Defence</small>
-		<small id="dg_saved" class="text-success ml-2" style="display:none">saved</small></div>
-	<div class="card-body py-2">
-		<div class="form-row">
-			<div class="col-6 col-md-2 mb-2">
-				<label class="small mb-0">Dodging</label>
-				<select class="form-control form-control-sm dg-set" data-key="defence.dodge">
-					<option value="false" {{ '' if ds.enabled else 'selected' }}>off</option>
-					<option value="true" {{ 'selected' if ds.enabled else '' }}>on</option>
-				</select></div>
-			<div class="col-6 col-md-4 mb-2">
-				<label class="small mb-0">Trigger text in the attack's name</label>
-				<input class="form-control form-control-sm dg-set" data-key="defence.dodge_trigger" value="{{ ds.trigger }}"></div>
-			<div class="col-4 col-md-2 mb-2">
-				<label class="small mb-0">Leave before (s)</label>
-				<input type="number" min="30" class="form-control form-control-sm dg-set" data-key="defence.dodge_leave_before_seconds" value="{{ ds.leave_before_seconds }}"></div>
-			<div class="col-4 col-md-2 mb-2">
-				<label class="small mb-0">Back after (s)</label>
-				<input type="number" min="1" class="form-control form-control-sm dg-set" data-key="defence.dodge_return_after_seconds" value="{{ ds.return_after_seconds }}"></div>
-			<div class="col-4 col-md-2 mb-2">
-				<label class="small mb-0">One trip if within (s)</label>
-				<input type="number" min="0" class="form-control form-control-sm dg-set" data-key="defence.dodge_merge_seconds" value="{{ ds.merge_seconds }}"></div>
-		</div>
-		<div class="form-row">
-			<div class="col-12 small text-muted mb-1">Dodge but <strong>keep a blocker</strong> home for fakes: names
-				containing this text dodge everything except the units below. A name matching both triggers uses the longer one.</div>
-			<div class="col-6 col-md-4 mb-2">
-				<label class="small mb-0">Keep-a-blocker trigger text</label>
-				<input class="form-control form-control-sm dg-set" data-key="defence.dodge_keep_trigger" value="{{ ds.keep_trigger }}"></div>
-			<div class="col-2 col-md-2 mb-2">
-				<label class="small mb-0">Keep spear</label>
-				<input type="number" min="0" class="form-control form-control-sm dg-set" data-key="defence.dodge_keep_spear" value="{{ ds.keep_spear }}"></div>
-			<div class="col-2 col-md-2 mb-2">
-				<label class="small mb-0">Keep sword</label>
-				<input type="number" min="0" class="form-control form-control-sm dg-set" data-key="defence.dodge_keep_sword" value="{{ ds.keep_sword }}"></div>
-			<div class="col-2 col-md-2 mb-2">
-				<label class="small mb-0">Keep scouts</label>
-				<input type="number" min="0" class="form-control form-control-sm dg-set" data-key="defence.dodge_keep_spy" value="{{ ds.keep_spy }}"></div>
-		</div>
-	</div>
+{{ settings_block('dodge', dodge.active_count ~ ' dodges planned or out.') }}
 </div>
 
 <div class="card mb-3">
@@ -1925,19 +1887,6 @@ function csnipeDisarm(id) {
 }
 
 // --- dodge tab ---
-document.querySelectorAll('.dg-set').forEach(function(el) {
-	el.addEventListener('change', function() {
-		fetch('/app/config/set?parameter=' + encodeURIComponent(this.dataset.key) +
-			'&value=' + encodeURIComponent(this.value))
-			.then(r => r.json().then(d => { if (!r.ok) throw d.error; }))
-			.then(function() {
-				const note = document.getElementById('dg_saved');
-				note.style.display = '';
-				setTimeout(function() { note.style.display = 'none'; }, 2500);
-			})
-			.catch(why => alert('Not saved: ' + why));
-	});
-});
 // The bot replans every 10s (REPLAN_SECONDS in game/dodge.py) and the dodge
 // only comes back with it, so the row is empty for a moment: say so, and
 // reload once it is there rather than showing a gap.

@@ -1,0 +1,29 @@
+{% extends "shell.html" %}
+{% from "_ui.html" import settings_block, about %}
+{% block title %}Session{% endblock %}
+{% block content %}
+<div class="stackv">
+	<div class="situation {{ 'critical' if session.expired or not session.saved else 'clear' }}">
+		<div><div class="sit-state">{{ 'Session expired' if session.expired else 'Session valid' if session.saved else 'No session' }}</div>
+			<div class="sit-sub">World {{ active_world or 'default' }}{% if session.endpoint %}, {{ session.endpoint }}{% endif %}</div></div>
+		<div class="sit-spacer"></div>
+		{% if session.saved and session.endpoint %}<button type="button" class="btn btn-ember" onclick="openGame()">Open the game</button>{% endif %}
+	</div>
+	{% include "_session_box.html" %}
+	<div class="panel">
+		<div class="panel-head"><h3>Cookies of {{ session.portal_domain }}</h3>
+			<span class="badge {{ 'moss' if session.portal_saved else 'dim' }}">{{ 'saved' if session.portal_saved else 'not set' }}</span></div>
+		<div class="panel-body">
+			<p class="muted">Optional. With these, Open the game logs you in without starting a new session. You save them once for all worlds.</p>
+			<textarea id="portal_data" rows="2" class="field mono" autocomplete="off" spellcheck="false" aria-label="Portal cookies" placeholder="Paste the whole cookie of {{ session.portal_domain }} here"></textarea>
+			<button type="button" class="btn" style="margin-top:10px" onclick="pasteCookie('portal_data', '/app/portal-cookies/set', 'cookies')">Save these cookies</button>
+		</div>
+	</div>
+	{% call about('How to get the cookie') %}
+	<p>Log in to the game in your browser. Press F12, open Network and refresh the page. Click the first request and copy the whole line behind <code>cookie:</code>.</p>
+	<p>Easier: install the <a href="/app/tw-open">browser extension</a>. It opens the game with the session of the bot, and can send the session of your browser to the bot.</p>
+	{% endcall %}
+	{{ settings_block('session') }}
+</div>
+{% endblock %}
+{% block scripts %}{% include "_session_js.html" %}{% endblock %}

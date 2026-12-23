@@ -1,33 +1,38 @@
 {% extends "shell.html" %}
-{% block title %}Unit templates{% endblock %}
+{% from "_ui.html" import settings_block %}
+{% block title %}Recruitment{% endblock %}
 
 {% block content %}
+<ul class="nav nav-tabs" id="tpl-tabs">
+	<li class="nav-item"><a class="nav-link" href="#settings">Settings</a></li>
+	<li class="nav-item"><a class="nav-link" href="#templates">Templates <span class="badge badge-dark">{{ templates|length }}</span></a></li>
+</ul>
+<div id="pane-settings"><div class="stackv">{{ settings_block("recruitment") }}</div></div>
+<div id="pane-templates" style="display:none">
 <div class="row">
   {% if not selected %}
   <div class="col-lg-12">
-    <h4 class="mt-3">Unit (troop) templates</h4>
     <p class="text-muted">A template is an ordered list of <strong>stages</strong>. A stage's
       recruit targets apply once its gating building reaches the given level. Click a template to edit it.</p>
     <table class="table table-striped">
       <thead><tr><th>Template</th><th>Stages</th></tr></thead>
       <tbody>
         {% for template in templates %}
-        <tr><td><a href="?t={{template}}">{{template}}</a></td><td>{{ templates[template] | count }}</td></tr>
+        <tr><td><a href="?t={{ template|urlencode }}#templates">{{template}}</a></td><td>{{ templates[template] | count }}</td></tr>
         {% endfor %}
-        <tr class="table-primary">
-          <form method="post">
-            <td><input type="text" class="form-control" name="new" placeholder="New template (should end with .txt)"></td>
-            <td><input type="submit" class="btn btn-info btn-inline" name="add" value="Add new"></td>
-          </form>
-        </tr>
+        <tr>
+          <form method="post" action="/recruitment" id="newtpl"></form>
+            <td><input type="text" class="form-control" name="new" form="newtpl" placeholder="Name of a new template" aria-label="Name of a new template"></td>
+            <td><input type="submit" class="btn btn-info btn-inline" name="add" form="newtpl" value="Add"></td>
+          </tr>
       </tbody>
     </table>
   </div>
   {% else %}
   <div class="col-lg-12">
     <div class="d-flex align-items-center mt-3 mb-2">
-      <h4 class="mb-0">Editing <code>{{ selected }}</code></h4>
-      <a href="/unit_templates" class="btn btn-sm btn-outline-secondary ml-3">&larr; All templates</a>
+      <h2 style="font-size:20px">{{ selected }}</h2>
+      <a href="/recruitment#templates" class="btn btn-sm btn-outline-secondary ml-3">&larr; All templates</a>
       <button id="save_tpl" class="btn btn-sm btn-success ml-2">Save</button>
       <button id="del_tpl" class="btn btn-sm btn-outline-danger ml-auto">Delete template</button>
     </div>
@@ -41,9 +46,11 @@
   </div>
   {% endif %}
 </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
+<script>ui.tabs('tpl-tabs', ['settings', 'templates']);</script>
 {% if selected %}
 <script>
   var SELECTED = {{ selected|tojson }};
@@ -172,7 +179,7 @@
       $.ajax({
         url: '/app/template/unit/delete', method: 'POST', contentType: 'application/json',
         data: JSON.stringify({ name: SELECTED })
-      }).done(function () { window.location = '/unit_templates'; });
+      }).done(function () { window.location = '/recruitment#templates'; });
     });
   });
 </script>

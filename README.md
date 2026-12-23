@@ -174,7 +174,7 @@ The bot needs your browser's session to act as you. This is the one manual step,
 
 **In Firefox:** the same steps, `F12` → **Network** → refresh → click `game.php` → **Headers** → **Request Headers** → copy the `Cookie` value.
 
-**Where to paste it:** the dashboard, **http://localhost:5000/**, the **Session** box on the Overview page, then **Update session**. That's the only place. Never paste a cookie into the bot's console window: a terminal cuts long lines short, and a cookie string is long, so what you get is a session that looks accepted but comes back logged out on every cycle. The bot no longer asks for one there: if it has no session it prints where to paste and waits, then starts by itself within seconds of your paste.
+**Where to paste it:** the dashboard, **http://localhost:5000/**, the **Session** page (tap *Session* in the bar at the top), then **Save session**. When the session has expired, the same box is the first thing on the Overview. That's the only place. Never paste a cookie into the bot's console window: a terminal cuts long lines short, and a cookie string is long, so what you get is a session that looks accepted but comes back logged out on every cycle. The bot no longer asks for one there: if it has no session it prints where to paste and waits, then starts by itself within seconds of your paste.
 
 > **Keep the session healthy.** Log out and back in through your browser once or twice a day, and paste the fresh cookie string into the dashboard. One session running 24 hours straight is a strong bot signal.
 >
@@ -184,44 +184,44 @@ The bot needs your browser's session to act as you. This is the one manual step,
 
 ## Setting up your world
 
-With the bot running, open **http://localhost:5000/** and go to **Configure → Settings** in the left sidebar.
+With the bot running, open **http://localhost:5000/** and open **Settings** in the menu.
 
 ![Adding a world on the settings page](readme/img/dashboard-setup.png)
 
 ### 1. Add your world
 
-Under **Add a world**, fill in three fields:
+Under **Add a world**, at the bottom of the page, fill in three fields:
 
 | Field | What to put in it |
 |---|---|
-| **Game URL** | The address bar of your logged-in world, e.g. `https://nl99.tribalwars.nl/game.php?village=12345&screen=overview` |
-| **Browser user agent** | Google "what is my user agent" and paste the result. Matching your real browser lowers detection. |
-| **Login cookie** | The long string you just copied. Marked optional in the UI, but fill it in: the bot cannot play without a session, and this is the only place to give it one. |
+| **Address of the game** | The address bar of your logged-in world, e.g. `https://nl99.tribalwars.nl/game.php?village=12345&screen=overview` |
+| **Browser name** | Filled in with the browser you are using now. Matching your real browser lowers detection. |
+| **Cookie** | The long string you just copied. Marked optional in the UI, but fill it in: the bot cannot play without a session, and this is the only place to give it one. |
 
-Press create. The bot works out the world name from the URL, writes its config and starts playing. Your villages are added automatically as you conquer them.
+Press **Add this world**. The bot works out the world name from the URL, writes its config and starts playing. Your villages are added automatically as you conquer them.
 
 On a brand-new copy the bot has nothing to run yet, so it prints *"No world set up yet"* and waits for exactly this form. The moment you press create, it picks the world up and starts. No restart, and nothing to type in the console. (If you'd rather answer the questions in a terminal, `python twb.py --setup` still runs the old wizard; it can't take the cookie, though, so you'll come back here for that.)
 
 ### 2. Go through the settings
 
-Still under **Configure**: **Settings** holds the things you set once, and **All settings** exposes everything with a search box. Worth a look before you leave it running:
+Every setting has one place: the page of its feature. **Settings** holds what counts for the whole bot. **Find a setting** at the top searches all of them. Each page shows the few settings you really need, the rest is under *Advanced settings*. Worth a look before you leave it running:
 
-- **Bot**: `active_hours` (e.g. `6-23`, so it sleeps at night like a human) and `delay_factor`. These two matter most for staying unnoticed.
-- **Building** and **Recruitment**, which template the bot builds and recruits towards. Templates live under **Templates** in the sidebar if you want to shape your own.
-- **Farms**: ⚠️ **read [readme/farm_checklist.md](readme/farm_checklist.md) before switching farming on.** It's easy to miss a setting that leaves farming silently disabled, or pointed at the wrong villages.
-- **Market**: resource balancing and premium point trading.
-- **Notifications (Telegram)**: optional, but worth it. The page walks you through @BotFather and has a "send test message" button.
-- **Default village template**: the settings each newly conquered village inherits.
+- **Settings, Timing**: the active hours (e.g. `6-23`, so it sleeps at night like a human) and, under Advanced, the pause between actions. These two matter most for staying unnoticed.
+- **Building** and **Recruitment**, which template the bot builds and recruits towards. Each has a **Templates** tab if you want to shape your own.
+- **Farms & scavenging**: ⚠️ **read [readme/farm_checklist.md](readme/farm_checklist.md) before switching farming on.** It's easy to miss a setting that leaves farming silently disabled, or pointed at the wrong villages.
+- **Market** and **Resource balancing**: trading, premium points and sending resources between your villages.
+- **Settings, Notifications (Telegram)**: optional, but worth it. The page walks you through @BotFather and has a "send test message" button.
+- **Settings that count for all villages**: change one on its page and every village follows, except the ones you gave their own value on their village page. New villages get the same settings.
 
 Config changes are picked up while the bot runs; no restart needed.
 
 ### 3. Watch it play
 
-The sidebar is grouped by what you're doing:
+The menu is grouped by what you're doing. On a phone the pages you use most are at the bottom of the screen:
 
-- **Overview**: what every village is doing right now, recent loot, last activity. **Bot logs** shows the live log.
-- **Operations**: **Villages** (per-village detail and toggles), **Attack** (planner and timed sends), **Defense** (incomings, tagging and snipes), **Farms & scavenging**, **World map**.
-- **Modules**: building, recruitment and market config, plus **Resource balancing**, **Account manager**, **Flags**, **Report analysis**, **Events** and **Coin minting**.
+- **Daily**: **Overview** (is the bot running, am I under attack, what needs me), **Villages**, **Attack** (planner and timed sends), **Defense** (incomings, tagging and snipes), **Farms & scavenging** and the **Map**.
+- **Village management**: **Building**, **Recruitment**, **Flags** and the **Account manager**. **Economy**: **Market**, **Resource balancing** and **Coin minting**.
+- **Extra**: **Events** and **Report analysis**. **System**: **Settings**, **Session** and **Bot logs**.
 
 If something looks stuck, the Overview banner tells you whether it's a captcha, a dead session, or a genuine stall.
 
@@ -238,7 +238,7 @@ Tribal Wars keeps you logged in with cookies on **two** domains:
 | `<your world>.tribalwars.nl` | the world session (`sid`, `cid`, …) | the bot |
 | `www.tribalwars.nl`, the account portal | the login (`PHPSESSID`, `nl_auth`, …) | your browser only |
 
-(Swap in your own market: `.net`, `.de`, `.co.uk`. The dashboard works out the portal domain from your world's address and shows it on the Session panel.)
+(Swap in your own market: `.net`, `.de`, `.co.uk`. The dashboard works out the portal domain from your world's address and shows it on the Session page.)
 
 The bot only holds the world cookies. So if you log in through the portal and click into your world the normal way, **Tribal Wars mints a brand new world session and the bot's session dies**. You come back to a stalled bot and have to paste a fresh cookie string.
 
@@ -252,7 +252,7 @@ The bot can't read these itself (they're on a domain it never visits), so you ha
 2. Press `F12` → **Network** tab → `F5` to refresh.
 3. Click the **first** request in the list.
 4. Under **Request Headers**, copy the whole value of the `cookie:` line.
-5. In the dashboard's **Overview**, find the **Session** panel on the right, paste it into **Portal cookies**, and press **Save portal cookies**. The badge flips to `saved`.
+5. Open the **Session** page of the dashboard, paste it in the second box, **Cookies of www.tribalwars…**, and press **Save these cookies**. The badge turns to `saved`.
 
 ![The Session panel, with the game session and portal cookie fields](readme/img/session-panel.png)
 
@@ -276,7 +276,7 @@ Click the **TWB Session Restore** toolbar icon, or the **Open game** button on t
 **When you need to redo it:**
 
 - **After logging into the portal through TW's normal login form**: that invalidates your stored portal cookies, so re-save them (step 1). Logging into the *portal* alone doesn't kill the bot's world session; only entering a world through it does.
-- **If the bot's session truly dies**: paste a fresh cookie string into the **Session** box, and the extension works off that again.
+- **If the bot's session truly dies**: paste a fresh cookie string on the **Session** page, and the extension works off that again.
 
 ---
 

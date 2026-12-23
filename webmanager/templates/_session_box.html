@@ -1,0 +1,13 @@
+{# Paste a new cookie. The saved one is never put on a page. #}
+<div class="panel" {% if session.expired %}style="border-color:var(--blood)"{% endif %}>
+	<div class="panel-head"><h3>{{ 'Session expired' if session.expired else 'Paste a new cookie' }}</h3></div>
+	<div class="panel-body">
+		<p class="muted">{% if session.expired %}The bot cannot play or see attacks until you save a new cookie. {% endif %}{% if session.pasted %}Last pasted {{ session.pasted|ago }}.{% elif not session.saved %}No cookie saved yet.{% endif %}</p>
+		<textarea id="session_data" rows="3" class="field mono" autocomplete="off" spellcheck="false" aria-label="Cookie" placeholder="Paste the whole cookie from your browser here"></textarea>
+		<div class="flex" style="margin-top:10px;flex-wrap:wrap">
+			<button type="button" class="btn btn-ember" onclick="saveSession()">Save session</button>
+			<button type="button" class="btn" id="send_session_btn" hidden onclick="sendSession()" title="Reads the cookies of this browser and hands them to the bot">Use this browser's session</button>
+		</div>
+		<small class="faint" style="display:block;margin-top:8px">Saved for world <strong>{{ active_world or 'default' }}</strong>. A waiting bot picks it up on its next check.</small>
+	</div>
+</div>

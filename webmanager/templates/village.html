@@ -2,24 +2,7 @@
 {% block title %}{{ detail.name }}{% endblock %}
 {% block crumb_extra %} · villages{% if detail.location %} / {{ detail.location[0] }}|{{ detail.location[1] }}{% endif %}{% endblock %}
 
-{% block head %}
-<style>
-	.config-row { display: flex; align-items: center; justify-content: space-between;
-		gap: 1rem; padding: .5rem 0; border-bottom: 1px solid var(--line-soft); }
-	.config-row:last-child { border-bottom: 0; }
-	.config-row-label { display: flex; align-items: center; gap: .45rem; flex: 1 1 58%; }
-	.config-row-name { font-weight: 500; color: var(--ink); }
-	.config-row-control { flex: 0 0 40%; max-width: 40%; }
-	.config-help { display: inline-flex; align-items: center; justify-content: center;
-		width: 18px; height: 18px; border-radius: 50%; background: var(--ink-faint);
-		color: var(--bg); font-size: 12px; font-weight: 700; cursor: help; flex: none; }
-	.config-card { background: transparent; border: 0; box-shadow: none; margin: 0; }
-	.config-card .card-header { background: transparent; border: 0; padding: 12px 0 4px;
-		font-family: var(--display); text-transform: uppercase; letter-spacing: .1em; font-size: 11px; color: var(--ink-faint); }
-	.config-card .card-body { padding: 0; }
-</style>
-{% endblock %}
-
+{% from "_ui.html" import setting, advanced_label, icon %}
 {% block topbar_meta %}
 <div class="run-meta">
 	{% if detail.under_attack %}<div class="t"><span class="badge blood">incoming</span></div>{% endif %}
@@ -113,7 +96,7 @@
 						<div>Option {{ opt.option }}</div>
 						<div class="so-sub">
 							{% if opt.locked %}Locked, unlock in-game
-							{% elif opt.running %}Gathering{% if opt.loot %} · ~{{ opt.loot|kshort }} loot{% endif %}{% if opt.return_at %} · returns <span class="inc-eta" data-arrival="{{ opt.return_at }}">…</span>{% endif %}
+							{% elif opt.running %}Gathering{% if opt.loot %} · ~{{ opt.loot|kshort }} loot{% endif %}{% if opt.return_at %} · returns <span data-left="{{ opt.return_at }}">…</span>{% endif %}
 							{% else %}Idle, troops available{% endif %}
 						</div>
 					</div>
@@ -144,67 +127,40 @@
 	</div>
 </div>
 
-<!-- ---------- Per-village configuration ---------- -->
-<div class="section-head" style="margin-top:8px">
-	<div><span class="eyebrow">Configure this village</span>
-		<div class="faint" style="font-size:12px">Overrides the global template. Toggles save instantly; numbers/text use Save.</div></div>
-	<div class="flex" style="gap:8px">
-		<button id="apply_opening" class="btn btn-sm" title="Day 1-5 spear-rush + scavenging preset (build + troop templates, scavenging on, pop-priority farm). Best on a fresh first village.">Opening strategy into off</button>
-		<button id="apply_default" class="btn btn-sm" title="Overwrite this village's settings with the default template">Reset to default</button>
-		<button id="save_config" class="btn btn-ember btn-sm disabled">Save</button>
-	</div>
+<!-- ---------- Settings of this village ---------- -->
+<div class="section-head" style="margin-top:8px;flex-wrap:wrap">
+	<div><h2 style="font-size:22px">Settings of this village</h2>
+		<p class="muted" style="margin:0">A setting you change here only counts for this village. All others follow the settings for all villages.</p></div>
+	{% if village %}<div class="flex" style="flex-wrap:wrap">
+		<button type="button" id="apply_opening" class="btn">Use the opening plan</button>
+		<button type="button" id="apply_default" class="btn">Follow all villages</button></div>{% endif %}
 </div>
-<div class="panel"><div class="panel-body">
-	{{ config | safe }}
-</div></div>
+{% if not village %}<p>This village has no settings of its own yet. The bot adds them in its next round.</p>{% endif %}
+<div class="stackv">
+{% for b in blocks %}
+<section class="feature" data-block="{{ b.id }}"><header><h2>{{ b.title }}</h2></header>
+	{% if b.basic %}<div class="srows">{% for s in b.basic %}{{ setting(s) }}{% endfor %}</div>{% endif %}
+	{% if b.advanced %}<details class="adv"><summary>{{ icon('sliders', 18) }}<span data-advlabel>{{ advanced_label(b) }}</span>{{ icon('down', 18) }}</summary>
+		<div class="srows">{% for s in b.advanced %}{{ setting(s) }}{% endfor %}</div></details>{% endif %}
+</section>
+{% endfor %}
+</div>
 {% endblock %}
 
 {% block scripts %}
-<script>
-	// Live countdown for scavenging return timers.
-	setInterval(function() {
-		var now = Math.floor(Date.now() / 1000);
-		document.querySelectorAll('.inc-eta').forEach(function(el) {
-			var at = parseInt(el.getAttribute('data-arrival'), 10);
-			if (!at) return;
-			var left = at - now;
-			if (left <= 0) { el.textContent = 'soon'; return; }
-			var h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), s = left % 60;
-			var pad = function(n){ return (n < 10 ? '0' : '') + n; };
-			el.textContent = h ? (h + ':' + pad(m) + ':' + pad(s)) : (m + ':' + pad(s));
-		});
-	}, 1000);
-
-	var set_values = {};
-	function set_config(parameter, value) {
-		return $.getJSON("/app/config/set?village_id={{ (current_select or "")|urlencode }}&parameter=" + encodeURIComponent(parameter) + "&value=" + encodeURIComponent(value))
-			.fail(function(xhr){ alert('Not saved: ' + ((xhr.responseJSON || {}).error || 'the panel refused the value')); });
+{% if village %}<script>
+(function () {
+	var vid = {{ village|tojson }};
+	function reset(id, title, text, yes, url) {
+		document.getElementById(id).onclick = function () {
+			ui.ask(title, text, yes, true).then(function (ok) {
+				if (ok) ui.post(url + '?village_id=' + encodeURIComponent(vid)).then(function () { location.reload(); })
+					.catch(function (e) { ui.toast('Not saved: ' + e.message, true); });
+			});
+		};
 	}
-	function set_toggle_value(target, value) {
-		if (!value) { target.removeClass("btn-success").addClass("btn-danger").text("Disabled"); }
-		else { target.addClass("btn-success").removeClass("btn-danger").text("Enabled"); }
-	}
-	$(document).ready(function() {
-		$("[data-type=toggle]").click(function(e) {
-			var t = $(e.target), next = !t.hasClass("btn-success");
-			set_config(t.attr("data-type-option"), next); set_toggle_value(t, next);
-		});
-		$("[data-type=select]").change(function(e) { var t = $(e.target); set_config(t.attr("data-type-option"), t.val()); });
-		$("[data-type=number]").change(function(e) { var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); $('#save_config').removeClass('disabled'); });
-		$("[data-type=text]").change(function(e) { var t = $(e.target); set_values[t.attr("data-type-option")] = t.val(); $('#save_config').removeClass('disabled'); });
-		$('#save_config').click(function() {
-			$.when.apply($, $.map(set_values, function(v, k) { return set_config(k, v); }))
-				.done(function() { location.reload(); });
-		});
-		$('[data-toggle="tooltip"]').tooltip();
-		$('#apply_default').click(function() {
-			if (!confirm('Overwrite this village\'s settings with the default village template? Unsaved edits will be lost.')) return;
-			$.ajax({url: '/app/village/apply_template?village_id={{current_select}}', method: 'POST'}).done(function() { location.reload(); });
-		});
-		$('#apply_opening').click(function() {
-			if (!confirm('Apply the opening (into off) strategy to this village?\n\nSets the spear-rush build + troop templates, enables scavenging, and turns on population-priority farming. Best on a fresh first village.')) return;
-			$.ajax({url: '/app/village/apply_opening?village_id={{current_select}}', method: 'POST'}).done(function() { location.reload(); });
-		});
-	});
-</script>
+	reset('apply_default', 'Follow all villages?', 'This village loses every setting you changed for it alone.', 'Reset', '/app/village/apply_template');
+	reset('apply_opening', 'Use the opening plan?', 'For a brand new first village: many spears first, scavenging on, and farms built on time. It replaces the templates of this village.', 'Use it', '/app/village/apply_opening');
+})();
+</script>{% endif %}
 {% endblock %}

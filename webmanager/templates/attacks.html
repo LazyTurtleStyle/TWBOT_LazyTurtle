@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Attack{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.planner-table th, .planner-table td { padding: .3rem .5rem; }
@@ -398,6 +399,7 @@
 		</div>
 	</div>
 </div>
+<div class="mt-3">{{ settings_block('scheduler') }}</div>
 </div><!-- /pane-scheduler -->
 
 <!-- ---------- Planner: travel times ---------- -->
@@ -782,6 +784,7 @@
 		</div>
 	</div>
 </div>
+<div class="mt-3">{{ settings_block('nobles') }}</div>
 </div><!-- /pane-noble -->
 {% endblock %}
 

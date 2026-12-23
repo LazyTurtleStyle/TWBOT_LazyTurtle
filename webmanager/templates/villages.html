@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Villages{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	/* Inline editors: sit flush in the table and read as badges until touched. */
@@ -37,20 +38,27 @@
 	.bulk-row .faint { font-size: 11px; }
 </style>
 
-<div class="module-section">
+<ul class="nav nav-tabs" id="v-tabs">
+	<li class="nav-item"><a class="nav-link" href="#state">Overview</a></li>
+	<li class="nav-item"><a class="nav-link" href="#switches">Templates &amp; switches</a></li>
+	<li class="nav-item"><a class="nav-link" href="#settings">Settings</a></li>
+</ul>
+<div id="pane-state">{% if overview.villages %}{% include "_village_state.html" %}{% else %}<p>No villages yet. They show up after the first round of the bot.</p>{% endif %}</div>
+<div id="pane-settings" style="display:none"><div class="stackv">{{ settings_block('villages') }}
+	<div class="panel"><div class="panel-body"><b>Make every village follow the settings for all villages</b>
+		<p class="muted">Every village loses the settings you changed for it alone.</p>
+		<button type="button" class="btn btn-danger" id="apply_all_default">Reset all villages</button></div></div></div></div>
+<div id="pane-switches" style="display:none"><div class="module-section">
 	<div class="section-head">
-		<div class="subhead" style="border:0;padding:0">Per-village overrides</div>
+		<div class="subhead" style="border:0;padding:0">What each village does</div>
 		<div class="edit-bar">
 			<span id="dirty_count" class="faint"></span>
 			<button id="discard_changes" class="btn btn-sm disabled">Discard</button>
 			<button id="save_changes" class="btn btn-ember btn-sm disabled">Save</button>
-			<button id="apply_all_default" class="btn btn-sm"
-				title="Overwrite every village's settings with the default village template">Reset all to default</button>
 		</div>
 	</div>
 	<div class="faint" style="font-size:12px;margin-top:-4px">
-		{{ overrides.summary }} Change the build/unit template or the scavenge and farm switches straight from this
-		table, then hit Save &mdash; nothing is written until you do.
+		{{ overrides.summary }} Changes in this table are saved when you press Save.
 	</div>
 
 	{% if not overrides.scavenge_global or not overrides.farm_global %}
@@ -102,7 +110,7 @@
 					<th>
 						<select class="cell-edit filter-input bulk-set" data-param="building" style="max-width:180px">
 							<option value="">&mdash;</option>
-							<option value="__default__">global default ({{ overrides.building_default }})</option>
+							<option value="__default__">the usual one ({{ overrides.building_default }})</option>
 							<option value="false">off, do not build here</option>
 							{% for name in overrides.builder_templates %}
 							<option value="{{ name }}">{{ name }}</option>
@@ -112,7 +120,7 @@
 					<th>
 						<select class="cell-edit filter-input bulk-set" data-param="units" style="max-width:180px">
 							<option value="">&mdash;</option>
-							<option value="__default__">global default ({{ overrides.units_default }})</option>
+							<option value="__default__">the usual one ({{ overrides.units_default }})</option>
 							<option value="false">off, do not recruit here</option>
 							{% for name in overrides.troop_templates %}
 							<option value="{{ name }}">{{ name }}</option>
@@ -150,9 +158,9 @@
 						{% if row.has_config %}
 						<select class="cell-edit {% if 'building' in row.diff %}is-override{% endif %} {% if row.building_value == 'false' %}is-off{% endif %}"
 							data-village-id="{{ row.id }}" data-param="building" data-original="{{ row.building_value }}"
-							title="{% if 'building' in row.diff %}Overrides the global template{% else %}Build template for this village{% endif %}">
+							title="{% if 'building' in row.diff %}Differs from all villages{% else %}Build template for this village{% endif %}">
 							{% if not row.building_value %}
-							<option value="" selected>&mdash; global default ({{ overrides.building_default }})</option>
+							<option value="" selected>&mdash; the usual one ({{ overrides.building_default }})</option>
 							{% endif %}
 							<option value="false" {% if row.building_value == 'false' %}selected{% endif %}>off, do not build here</option>
 							{% for name in overrides.builder_templates %}
@@ -168,9 +176,9 @@
 						{% if row.has_config %}
 						<select class="cell-edit {% if 'units' in row.diff %}is-override{% endif %} {% if row.units_value == 'false' %}is-off{% endif %}"
 							data-village-id="{{ row.id }}" data-param="units" data-original="{{ row.units_value }}"
-							title="{% if 'units' in row.diff %}Overrides the global template{% else %}Troop template for this village{% endif %}">
+							title="{% if 'units' in row.diff %}Differs from all villages{% else %}Troop template for this village{% endif %}">
 							{% if not row.units_value %}
-							<option value="" selected>&mdash; global default ({{ overrides.units_default }})</option>
+							<option value="" selected>&mdash; the usual one ({{ overrides.units_default }})</option>
 							{% endif %}
 							<option value="false" {% if row.units_value == 'false' %}selected{% endif %}>off, do not recruit here</option>
 							{% for name in overrides.troop_templates %}
@@ -188,7 +196,7 @@
 						<button class="badge cell-toggle {% if row.gather_enabled %}moss{% else %}dim{% endif %}"
 							data-village-id="{{ row.id }}" data-param="gather_enabled"
 							data-original="{{ 'true' if row.gather_enabled else 'false' }}"
-							title="{% if 'gather_enabled' in row.diff %}Overrides the global template. {% endif %}Click to flip">{{ 'on' if row.gather_enabled else 'off' }}</button>
+							title="{% if 'gather_enabled' in row.diff %}Differs from all villages. {% endif %}Click to flip">{{ 'on' if row.gather_enabled else 'off' }}</button>
 						{% else %}
 						<span class="badge {% if row.gather_enabled %}moss{% else %}dim{% endif %}">{{ 'on' if row.gather_enabled else 'off' }}</span>
 						{% endif %}
@@ -198,7 +206,7 @@
 						<button class="badge cell-toggle {% if row.farm_enabled %}moss{% else %}dim{% endif %}"
 							data-village-id="{{ row.id }}" data-param="farm_enabled"
 							data-original="{{ 'true' if row.farm_enabled else 'false' }}"
-							title="{% if 'farm_enabled' in row.diff %}Overrides the global template. {% endif %}Click to flip">{{ 'on' if row.farm_enabled else 'off' }}</button>
+							title="{% if 'farm_enabled' in row.diff %}Differs from all villages. {% endif %}Click to flip">{{ 'on' if row.farm_enabled else 'off' }}</button>
 						{% else %}
 						<span class="badge {% if row.farm_enabled %}moss{% else %}dim{% endif %}">{{ 'on' if row.farm_enabled else 'off' }}</span>
 						{% endif %}
@@ -207,14 +215,14 @@
 						{% if not row.has_config %}<span class="badge dim">no config</span>
 						{% elif row.managed %}<span class="badge moss">active</span>
 						{% else %}<span class="badge dim">paused</span>{% endif %}
-						{% if row.overrides %}<span class="badge ember" title="{{ row.diff | length }} field(s) differ from the global template">override</span>{% endif %}
+						{% if row.overrides %}<span class="badge ember" title="{{ row.diff | length }} setting(s) of its own">differs</span>{% endif %}
 					</td>
 					<td class="num">
 						<a href="map?center={{ row.id }}" class="btn btn-sm">Map</a>
 						<a href="village?id={{ row.id }}" class="btn btn-sm">Edit</a>
 						{% if row.has_config %}
 						<button class="btn btn-sm apply-default" data-village-id="{{ row.id }}"
-							title="Overwrite this village's settings with the default village template">Reset</button>
+							title="Follow the settings for all villages again">Reset</button>
 						{% endif %}
 					</td>
 				</tr>
@@ -223,10 +231,12 @@
 		</table>
 	</div>
 </div>
+</div>
 {% endblock %}
 
 {% block scripts %}
 <script>
+	ui.tabs('v-tabs', ['state', 'switches', 'settings']);
 	function applyDefault(vid) {
 		var url = '/app/village/apply_template' + (vid ? ('?village_id=' + encodeURIComponent(vid)) : '');
 		$.ajax({ url: url, method: 'POST' }).done(function () { location.reload(); });
@@ -387,21 +397,12 @@
 
 		$('.apply-default').click(function () {
 			var vid = $(this).attr('data-village-id');
-			if (!confirm('Reset this village to the default village template? Its current settings will be overwritten.')) return;
-			$(window).off('beforeunload');
-			applyDefault(vid);
+			ui.ask('Reset this village?', 'It loses the settings you changed for it alone and follows all villages again.', 'Reset', true)
+				.then(function (yes) { if (yes) { $(window).off('beforeunload'); applyDefault(vid); } });
 		});
 		$('#apply_all_default').click(function () {
-			// Deliberately not scoped to the filter: the endpoint resets every
-			// village, and someone looking at ten OFF villages must not read
-			// this as resetting those ten.
-			var filtered = $('#group_filter').val() || ($('#name_filter').val() || '').trim();
-			var warn = filtered
-				? 'Reset ALL villages to the default village template?\n\nThis ignores the filter you have on - every village on the account is overwritten, not just the ones shown.'
-				: 'Reset ALL villages to the default village template? Every village\'s settings will be overwritten.';
-			if (!confirm(warn)) return;
-			$(window).off('beforeunload');
-			applyDefault(null);
+			ui.ask('Reset all villages?', 'Every village on the account loses the settings you changed for it alone.', 'Reset all', true)
+				.then(function (yes) { if (yes) { $(window).off('beforeunload'); applyDefault(null); } });
 		});
 	});
 </script>

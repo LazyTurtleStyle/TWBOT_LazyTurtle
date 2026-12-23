@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Market{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.mk-table td, .mk-table th { padding: .3rem .55rem; vertical-align: middle; }
@@ -34,23 +35,14 @@
 
 <div id="pane-resources">
 
-<p class="text-muted small mt-1">
+{{ settings_block('trading') }}
+<p class="text-muted mt-3">
 	Where your wood, clay and iron are. A resource is marked <span class="mk-spare">spare</span> or
 	<span class="mk-short">short</span> the way the balancer's evening-out judges it: against that
 	village's own average of the three, {{ mk.margin }}% either side &mdash; never by warehouse size
 	or fill percent.
-	<a href="/config#market" class="ml-1">Market settings</a> &middot;
-	<a href="/config#balancer">Balancer settings</a> &middot;
-	<a href="/balancer">Convoys on the road</a>
+	<a href="/balancer">Resource balancing</a> evens it out.
 </p>
-
-<div class="small mb-3">
-	<span class="badge {{ 'badge-success' if mk.settings.enabled else 'badge-secondary' }}">balancer {{ 'ON' if mk.settings.enabled else 'OFF' }}</span>
-	<span class="badge {{ 'badge-success' if mk.settings.boost_small else 'badge-secondary' }}">boost small villages {{ 'ON' if mk.settings.boost_small else 'OFF' }}</span>
-	<span class="badge {{ 'badge-success' if mk.settings.ratio_balance else 'badge-secondary' }}">evening out {{ 'ON' if mk.settings.ratio_balance else 'OFF' }}</span>
-	<span class="badge {{ 'badge-success' if mk.settings.use_transport_overview else 'badge-secondary' }}">transport overview {{ 'ON' if mk.settings.use_transport_overview else 'OFF' }}</span>
-	<span class="badge {{ 'badge-success' if mk.settings.auto_trade else 'badge-secondary' }}">market trading {{ 'ON' if mk.settings.auto_trade else 'OFF' }}</span>
-</div>
 
 <div class="stats mb-3">
 	{% for a in mk.account %}
@@ -141,14 +133,13 @@
 {% if not pm.available %}
 <div class="alert alert-secondary py-2 small">The premium exchange module could not be loaded.</div>
 {% else %}
-<p class="text-muted small mt-1">
-	The premium exchange is one market for the whole world. You can only sell into it while its stock is under
-	the capacity, and the price is best right after someone has bought it out &mdash; windows that close within
-	minutes. The watcher reads the exchange every few minutes (one page, whatever the number of villages, only in
-	active hours) so you can see when those windows open on this world and what a good price is.
-	<strong>Koers</strong> is the game's number: resources per premium point. Lower is better for selling,
-	higher is better for buying.
-</p>
+<div class="stackv" style="margin-bottom:18px">
+{% call about() %}<p>The premium exchange is one market for the whole world. You can only sell while there is room in its stock, and the price is best right after somebody bought it empty. That often lasts only minutes. The bot reads one page every few minutes, so you see when it happens here and what a good price is.</p>
+<p>Koers is the number the game shows: resources for one point. For selling lower is better, for buying higher is better. Every sale and purchase is quoted by the game first and only confirmed when the price still holds. The bot sells from at most 4 villages per reading.</p>{% endcall %}
+{% set selling %}{% if pm.conf.sell %}{{ pm.sold_today }} of {{ pm.conf.max_pp_per_day }} points sold today.{% else %}Only watching, selling is off.{% endif %}{% if pm.sell_live %} Following the market now:{% for r, n in (('wood','wood'),('stone','clay'),('iron','iron')) %}{% if pm.sell_live.usual.get(r) %} {{ n }} {{ pm.sell_live.max_rate[r] }} to {{ pm.sell_live.stop_rate[r] }} (usual {{ pm.sell_live.usual[r] }}).{% endif %}{% endfor %}{% endif %}{% endset %}
+{{ settings_block('selling', selling) }}
+{{ settings_block('buying', pm.bought_today ~ ' of ' ~ pm.conf.buy_max_pp_per_day ~ ' points spent today.') }}
+</div>
 
 <div class="grid-2">
 	<div class="stack">
@@ -177,7 +168,7 @@
 				</table>
 			</div>
 			{% else %}
-			<div class="card-body py-2 small text-muted">No reading yet. Turn on <em>Watch the exchange</em> below; the
+			<div class="card-body py-2 small text-muted">No reading yet. Switch watching on above; the
 				first read happens within a minute or two, in active hours.</div>
 			{% endif %}
 		</div>
@@ -261,76 +252,6 @@
 	</div>
 
 	<div class="stack">
-		<div class="card mb-3 pm-set">
-			<div class="card-header py-2"><strong>Settings</strong> <small class="text-muted ml-2">this world only &middot; saved as you change them</small></div>
-			<div class="card-body py-2 small">
-				<div class="row-line"><label><input type="checkbox" data-pm="track_market" {{ 'checked' if pm.conf.track_market }}>
-					<strong>Watch the exchange</strong></label></div>
-				<div class="row-line">Read it every
-					<input type="number" min="1" data-pm="track_min_minutes" value="{{ pm.conf.track_min_minutes }}"> to
-					<input type="number" min="1" data-pm="track_max_minutes" value="{{ pm.conf.track_max_minutes }}"> minutes
-					<span class="text-muted">(random in between, active hours only)</span></div>
-				<hr class="my-2">
-				<div class="row-line"><label><input type="checkbox" data-pm="sell" {{ 'checked' if pm.conf.sell }}>
-					<strong>Sell</strong></label>
-					<span class="badge badge-warning">alpha</span>
-					<span class="text-muted">{{ pm.sold_today }} / {{ pm.conf.max_pp_per_day }} points today</span></div>
-				<div class="text-muted mb-2">Right after each reading the bot starts selling a resource whose Koers is at or
-					below its start, and keeps going until the Koers would pass its stop: cheapest resource first, out of what villages have above the share they keep, at most
-					4 villages per reading. Every sale is quoted by the game first and only confirmed if the price still
-					holds. Check the dry run before you switch it on.</div>
-				<div class="row-line">Start selling when the Koers is at or below <span class="text-muted">(0 = never)</span></div>
-				<div class="row-line" style="white-space:nowrap">
-					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="max_rate.wood" value="{{ pm.conf.max_rate.wood }}">
-					<span class="mk-res"><img src="/static/images/stone.png" alt="clay"></span><input type="number" min="0" data-pm="max_rate.stone" value="{{ pm.conf.max_rate.stone }}">
-					<span class="mk-res"><img src="/static/images/iron.png" alt="iron"></span><input type="number" min="0" data-pm="max_rate.iron" value="{{ pm.conf.max_rate.iron }}"></div>
-				<div class="row-line">&hellip; and keep selling until it is above <span class="text-muted">(0 = same as start, 99999 = until full)</span></div>
-				<div class="row-line" style="white-space:nowrap">
-					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="stop_rate.wood" value="{{ pm.conf.stop_rate.wood if pm.conf.stop_rate.wood != pm.conf.max_rate.wood else 0 }}">
-					<span class="mk-res"><img src="/static/images/stone.png" alt="clay"></span><input type="number" min="0" data-pm="stop_rate.stone" value="{{ pm.conf.stop_rate.stone if pm.conf.stop_rate.stone != pm.conf.max_rate.stone else 0 }}">
-					<span class="mk-res"><img src="/static/images/iron.png" alt="iron"></span><input type="number" min="0" data-pm="stop_rate.iron" value="{{ pm.conf.stop_rate.iron if pm.conf.stop_rate.iron != pm.conf.max_rate.iron else 0 }}"></div>
-				<div class="row-line"><label><input type="checkbox" data-pm="sell_relative" {{ 'checked' if pm.conf.sell_relative }}>
-					Follow the market instead</label>: start when the Koers is
-					<input type="number" min="0" max="90" data-pm="sell_start_pct" value="{{ pm.conf.sell_start_pct }}">% below the last 24 hours' median, stop at
-					<input type="number" min="0" max="90" data-pm="sell_stop_pct" value="{{ pm.conf.sell_stop_pct }}">% below it
-					{% if pm.sell_live %}<div class="text-muted">now:
-						{% for r in ('wood','stone','iron') %}{% if pm.sell_live.usual.get(r) %}<span class="mk-res mr-2"><img src="/static/images/{{ r }}.png" alt="{{ r }}">{{ pm.sell_live.max_rate[r] }}&ndash;{{ pm.sell_live.stop_rate[r] }} (median {{ pm.sell_live.usual[r] }})</span>{% endif %}{% endfor %}
-						&mdash; the fixed numbers above are then only used without history</div>{% endif %}</div>
-				<div class="row-line">Villages keep at least <input type="number" min="0" max="100" data-pm="keep_pct" value="{{ pm.conf.keep_pct }}">% of their warehouse</div>
-				<div class="row-line">At most <input type="number" min="0" data-pm="max_pp_per_day" value="{{ pm.conf.max_pp_per_day }}"> points a day</div>
-				<div class="row-line"><label><input type="checkbox" data-pm="skip_short" {{ 'checked' if pm.conf.skip_short }}>
-					Never sell a resource a village is short of</label></div>
-				<div class="row-line"><label><input type="checkbox" data-pm="sell_balanced" {{ 'checked' if pm.conf.sell_balanced }}>
-					Spread each sale over the resources (per merchant, cheapest first, never below the smallest of the other two)</label></div>
-				<div class="row-line"><label><input type="checkbox" data-pm="sell_surplus_only" {{ 'checked' if pm.conf.sell_surplus_only }}>
-					Sell only what is above the village's average of its three resources</label></div>
-				<div class="row-line">Sell a resource at the usual price (the median) once it fills
-					<input type="number" min="0" max="100" data-pm="sell_full_pct" value="{{ pm.conf.sell_full_pct }}">% of the warehouse
-					<span class="text-muted">(0 = off)</span></div>
-				<div class="row-line">Sell a resource at any price once it fills
-					<input type="number" min="0" max="100" data-pm="sell_overflow_pct" value="{{ pm.conf.sell_overflow_pct }}">% of the warehouse, down to ten points under that
-					<span class="text-muted">(0 = off)</span></div>
-				<hr class="my-2">
-				<div class="row-line"><label><input type="checkbox" data-pm="buy" {{ 'checked' if pm.conf.buy }}>
-					<strong>Buy</strong></label>
-					<span class="badge badge-warning">alpha</span>
-					<span class="text-muted">{{ pm.bought_today }} / {{ pm.conf.buy_max_pp_per_day }} points today</span></div>
-				<div class="text-muted mb-2">Only at the extremes: right after a reading the bot buys the resource a point
-					buys the most of, when that is at least its floor below and at least the factor times what a point
-					usually bought over the last day. One purchase per reading, into the village that read the exchange, never
-					past the warehouse share below. Quoted first, confirmed only if the price still holds. Buying uses no merchants.</div>
-				<div class="row-line">Buy only when a point buys at least <span class="text-muted">(0 = never)</span></div>
-				<div class="row-line" style="white-space:nowrap">
-					<span class="mk-res"><img src="/static/images/wood.png" alt="wood"></span><input type="number" min="0" data-pm="buy_min_rate.wood" value="{{ pm.conf.buy_min_rate.wood }}">
-					<span class="mk-res"><img src="/static/images/stone.png" alt="clay"></span><input type="number" min="0" data-pm="buy_min_rate.stone" value="{{ pm.conf.buy_min_rate.stone }}">
-					<span class="mk-res"><img src="/static/images/iron.png" alt="iron"></span><input type="number" min="0" data-pm="buy_min_rate.iron" value="{{ pm.conf.buy_min_rate.iron }}"></div>
-				<div class="row-line">&hellip; and at least <input type="number" min="0" step="0.1" data-pm="buy_vs_median" value="{{ pm.conf.buy_vs_median }}">&times; the usual Koers of the last 24 hours</div>
-				<div class="row-line">At most <input type="number" min="0" data-pm="buy_max_pp_per_read" value="{{ pm.conf.buy_max_pp_per_read }}"> points a reading,
-					<input type="number" min="0" data-pm="buy_max_pp_per_day" value="{{ pm.conf.buy_max_pp_per_day }}"> a day</div>
-				<div class="row-line">Fill the warehouse up to <input type="number" min="0" max="100" data-pm="buy_fill_pct" value="{{ pm.conf.buy_fill_pct }}">%</div>
-			</div>
-		</div>
-
 		<div class="card mb-3">
 			<div class="card-header py-2"><strong>Dry run</strong> <small class="text-muted ml-2">what the bot would sell against the last reading &mdash; nothing is sent from here</small></div>
 			{% if pm.preview %}
@@ -427,13 +348,6 @@ function pmCheckNow() {
 	});
 	if (location.hash === '#premium') show('premium');
 
-	// Settings: each control saves its own premium.* key.
-	$('[data-pm]').on('change', function () {
-		var key = $(this).data('pm');
-		var value = this.type === 'checkbox' ? (this.checked ? 'true' : 'false') : (this.value === '' ? '0' : this.value);
-		$.getJSON('/app/config/set?parameter=premium.' + encodeURIComponent(key) + '&value=' + encodeURIComponent(value))
-			.fail(function () { alert('Not saved: the panel refused the value'); });
-	});
 })();
 
 (function () {

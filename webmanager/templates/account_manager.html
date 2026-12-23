@@ -1,6 +1,7 @@
 {% extends "shell.html" %}
 {% block title %}Account manager{% endblock %}
 
+{% from "_ui.html" import settings_block, about %}
 {% block content %}
 <style>
 	.am-plan td { padding: .35rem .5rem; vertical-align: middle; }
@@ -13,15 +14,9 @@
 	#am-saved { position: fixed; bottom: 1rem; right: 1rem; z-index: 1050; display: none; }
 </style>
 
-<p class="text-muted small mt-1">
-	The in-game (premium) Account Manager builds, recruits and researches on its own,
-	but it does not stay set up: its build queue tops out at 50 orders and falls idle
-	when that runs dry. This page keeps a <strong>group &rarr; sjabloon</strong> plan and
-	re-applies it every morning. Make and edit the sjablonen in TribalWars itself
-	("Sjablonen beheren"); only the assignment lives here.
-	Storage (opslag) and delivery (leveringen) are not covered.
-</p>
-
+<div class="stackv">
+{% call about() %}<p>The premium Account Manager builds, recruits and researches by itself, but its list holds 50 orders and then stops. Below you choose which template (sjabloon) each village group gets, and the bot applies that again every morning. You make the templates in the game, under "Sjablonen beheren". Storage and deliveries are not covered.</p>{% endcall %}
+{{ settings_block('manager') }}
 <div class="card mb-3">
 	<div class="card-header py-2 d-flex align-items-center flex-wrap">
 		<span><strong>Setup pass</strong>
@@ -37,35 +32,13 @@
 			<button class="btn btn-sm btn-ember" id="am-apply">Apply plan now</button>
 		</span>
 	</div>
-	<div class="card-body py-2">
-		<div class="d-flex align-items-center flex-wrap" style="gap:.6rem">
-			<button class="btn btn-sm {{ 'btn-success' if am.flags.auto_setup else 'btn-danger' }}"
-				id="am-auto" data-on="{{ '1' if am.flags.auto_setup else '0' }}">
-				{{ 'Morning setup ON' if am.flags.auto_setup else 'Morning setup OFF' }}</button>
-			<small class="text-muted">
-				While on, the bot applies the whole plan once a day, on its first cycle in
-				active hours. While off, nothing is applied unless you press Apply plan now.
-			</small>
-		</div>
-		{% if not am.flags.enabled %}
-		<div class="small text-muted mt-2">
-			The bot is still doing building/recruiting/research itself &mdash; the
-			<a href="/config#account_manager">account_manager</a> switches are off. Hand a job
-			over there once the manager is set up for it, or the two will fight over the queue.
-		</div>
-		{% else %}
-		<div class="small text-muted mt-2">Handed to the manager:
-			{% for j, on in [('building', am.flags.building), ('recruiting', am.flags.recruiting), ('research', am.flags.research)] %}
-			<span class="badge {{ 'badge-success' if on else 'badge-secondary' }}">{{ j }}</span>
-			{% endfor %}
-		</div>
-		{% endif %}
+	{% if am.pending_run or am.pending_refresh %}<div class="card-body py-2">
 		{% if am.pending_run or am.pending_refresh %}
 		<div class="small mt-2" style="color:var(--ember)">
-			&#9201; {{ 'Apply' if am.pending_run else 'Refresh' }} queued &mdash; it runs on the bot's next cycle.
+			&#9201; {{ 'Apply' if am.pending_run else 'Refresh' }} queued. It runs in the next round of the bot.
 		</div>
 		{% endif %}
-	</div>
+	</div>{% endif %}
 </div>
 
 {% if am.last_result %}
@@ -107,8 +80,7 @@
 
 	{% if not s.handled %}
 	<div class="alert alert-secondary py-2 small">
-		The manager is <strong>not doing {{ s.label|lower }}</strong> — that switch is off under
-		<a href="/config#account_manager">account_manager</a> (or in the quick-controls dock).
+		The manager is <strong>not doing {{ s.label|lower }}</strong> — that is switched off above.
 		These rows are kept but <strong>not applied</strong>: setting up a job you have said the
 		manager is not doing is not what that switch means. Villages already carrying a sjabloon
 		keep it until you remove it in game.
@@ -210,7 +182,7 @@
 </div>
 {% endfor %}
 
-<div class="alert alert-success" id="am-saved">Plan saved</div>
+</div>
 {% endblock %}
 
 {# The shell loads jQuery after the content block, so page scripts belong here. #}
@@ -219,11 +191,7 @@
 var AM = {{ am.sections|tojson }};
 var AM_PANES = AM.map(function (s) { return s.key; });
 
-function amToast(text) {
-	var el = document.getElementById('am-saved');
-	el.textContent = text;
-	$(el).stop(true, true).fadeIn(120).delay(1100).fadeOut(400);
-}
+function amToast(text) { ui.toast(text, /^Could not/.test(text)); }
 
 function amSection(key) {
 	for (var i = 0; i < AM.length; i++) { if (AM[i].key === key) return AM[i]; }
@@ -358,18 +326,6 @@ $(function () {
 	document.getElementById('am-refresh').onclick = function () {
 		amAsk('/app/am/refresh', this, 'Refresh queued'); };
 
-	document.getElementById('am-auto').onclick = function () {
-		var next = this.getAttribute('data-on') === '1' ? '0' : '1';
-		var btn = this;
-		fetch('/app/quick/set?key=am_setup&value=' + (next === '1' ? 'true' : 'false'))
-			.then(function (r) { return r.json(); }).then(function (resp) {
-				if (!resp || !resp.ok) throw 0;
-				btn.setAttribute('data-on', next);
-				btn.textContent = next === '1' ? 'Morning setup ON' : 'Morning setup OFF';
-				btn.classList.toggle('btn-success', next === '1');
-				btn.classList.toggle('btn-danger', next !== '1');
-			}).catch(function () { amToast('Could not change the switch'); });
-	};
 });
 </script>
 {% endblock %}
