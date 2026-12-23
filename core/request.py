@@ -64,6 +64,9 @@ class WebWrapper:
     # how often it repeats the instructions while waiting.
     COOKIE_POLL_SECONDS = 10
     COOKIE_REMIND_SECONDS = 300
+    # Pause before a session is tried again at startup when the server could not
+    # be reached, which says nothing about whether that session still works.
+    SESSION_RETRY_SECONDS = 60
     # (connect, read) seconds. requests has no default timeout, so a connection
     # that hangs after the server starts throttling/blocking (common right
     # around a bot-protection trigger) would otherwise block the main loop
@@ -349,23 +352,46 @@ class WebWrapper:
         Read through FileManager so the files resolve to the active world's data
         dir (worlds/<name>/cache/), not just the project-root cache/.
         """
-        session_data = FileManager.load_json_file("cache/session.json")
-        if session_data and session_data.get("cookies"):
-            if self._session_works(session_data["cookies"]):
-                self.logger.info("Game Endpoint: %s", self.endpoint)
-                return True
-            self.logger.warning("Current session cache not valid")
+        rejected = []
+        while True:
+            unreachable = False
+            session_data = FileManager.load_json_file("cache/session.json")
+            cookies = (session_data or {}).get("cookies")
+            if cookies and cookies not in rejected:
+                works = self._session_works(cookies)
+                if works:
+                    self.logger.info("Game Endpoint: %s", self.endpoint)
+                    return True
+                if works is None:
+                    unreachable = True
+                else:
+                    rejected.append(cookies)
+                    self.logger.warning("Current session cache not valid")
 
-        raw = FileManager.read_file("cache/cookies.txt")
-        if raw and self._session_works(self._parse_cookie_string(raw)):
-            print("Loaded cookies from cache/cookies.txt")
-            self.logger.info("Game Endpoint: %s", self.endpoint)
-            return True
+            raw = FileManager.read_file("cache/cookies.txt")
+            cookies = self._parse_cookie_string(raw)
+            if cookies and cookies not in rejected:
+                works = self._session_works(cookies)
+                if works:
+                    print("Loaded cookies from cache/cookies.txt")
+                    self.logger.info("Game Endpoint: %s", self.endpoint)
+                    return True
+                if works is None:
+                    unreachable = True
+                else:
+                    rejected.append(cookies)
 
-        return self._wait_for_session(tried=raw)
+            if not unreachable:
+                return self._wait_for_session(tried=raw)
+            self.logger.warning(
+                "Could not reach the server to check the session, trying again "
+                "in %ds", self.SESSION_RETRY_SECONDS)
+            time.sleep(self.SESSION_RETRY_SECONDS)
 
     def _session_works(self, cookies):
-        """Load cookies into the jar; True if they give a logged-in game page.
+        """Load cookies into the jar; True if they give a logged-in game page,
+        False if the server rejected them, None if it could not be reached (a
+        network error or a server error) and they may well still work.
 
         Nothing is persisted until the cookies are proven good, so a dead paste
         cannot overwrite a working cache/session.json.
@@ -379,6 +405,8 @@ class WebWrapper:
         self.is_session_owner = False
         test = self.get_url("game.php?screen=overview")
         self.is_session_owner = was_owner
+        if test is None or test.status_code >= 500:
+            return None
         if not test or "game.php" not in test.url:
             return False
         self.is_session_owner = True
@@ -409,8 +437,13 @@ class WebWrapper:
             time.sleep(self.COOKIE_POLL_SECONDS)
             raw = FileManager.read_file("cache/cookies.txt")
             if raw and raw != tried:
+                works = self._session_works(self._parse_cookie_string(raw))
+                if works is None:
+                    # Not reached, so not rejected: the same paste is tried
+                    # again on the next round.
+                    continue
                 tried = raw
-                if self._session_works(self._parse_cookie_string(raw)):
+                if works:
                     print("Session accepted - starting.")
                     self.logger.info("Session accepted, Game Endpoint: %s", self.endpoint)
                     Notification.send("TWB session accepted, starting.", category="session")
