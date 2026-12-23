@@ -296,15 +296,14 @@ def next_send_ts(path=None, lead=PRESTAGE_SECONDS):
     """Earliest send moment among pending commands, or None when idle.
 
     A train needs a longer pre-stage than a single command (one open+confirm per
-    wave), so its send moment is reported early by exactly that difference -
-    that way a caller that wakes `lead` seconds before this still has time to
-    prepare every wave.
+    wave), and in a busy stretch several commands do, so what is reported is
+    `lead` seconds after the preparing has to begin (start_moments) - that way a
+    caller that wakes `lead` seconds before this still has time for all of it.
     """
     pending = [c for c in load_schedule(path) if c.get("status") == "pending"]
     if not pending:
         return None
-    return min(float(c.get("send_ts", 0)) - (command_prestage(c, lead) - lead)
-               for c in pending)
+    return min(start_moments(pending, lead).values()) + lead
 
 
 # Once a command is prepared its launch should be seconds away; a longer wait
@@ -327,10 +326,11 @@ def _group_landed(commands):
     return landed
 
 
-def claim_due(path=None, lead=0.0, now=None):
+def claim_due(path=None, lead=0.0, now=None, ids=()):
     """Atomically move every due pending command to 'sending' and return them, so
     a command is claimed by exactly one caller (no double-send). One left in
-    'sending' by a bot that was stopped is not touched here: see recover()."""
+    'sending' by a bot that was stopped is not touched here: see recover().
+    `ids` are claimed as well although they are not due yet."""
     now = now if now is not None else time.time()
     claimed, missed = [], []
 
@@ -345,7 +345,8 @@ def claim_due(path=None, lead=0.0, now=None):
                 c["status"] = "cancelled"
                 c["result"] = "not needed: %d of its group already sent" % landed[g["group"]]
                 continue
-            due = float(c.get("send_ts", 0)) - command_prestage(c, lead) <= now
+            due = float(c.get("send_ts", 0)) - command_prestage(c, lead) <= now \
+                or c.get("id") in ids
             late = now - float(c.get("send_ts", 0))
             if status == "pending" and due and late > MAX_LATE_SECONDS:
                 # Its launch moment is long gone (the bot was stopped, logged
@@ -885,7 +886,8 @@ def send_command(wrapper, origin_id, x, y, units):
 
 
 def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
-                  network_lead, command_id, expect, target=None, on_launch=None):
+                  network_lead, command_id, expect, target=None, on_launch=None,
+                  latest=None):
     """Wait for the launch moment, re-reading the server clock PRESYNC_SECONDS
     before it, then fire every prepared confirm back-to-back. Returns
     (results, aimed_on, lead_ms): results is [(ok, msg)] per confirm."""
@@ -895,7 +897,13 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
         correction = calibration_lead_ms(_calibration()[0], time.time(), network_lead)
         lead = network_lead + correction / 1000.0
         lead_ms = lead * 1000.0
+        latest = {} if latest is None else latest
         wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
+        if wait <= PRESYNC_SECONDS + 0.5 and time.time() - latest.get("at", 0) < 20:
+            # No room for a reading of its own; the one for the launch just
+            # before was taken on the same page and is as good as new.
+            clock.offset_ms, clock.rtt = latest["offset_ms"], latest["rtt"]
+            wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
         if wait > MAX_PREPARED_WAIT:
             # The game's travel time is shorter than the one the send moment
             # was planned on (another pace than expected), so the launch is
@@ -908,14 +916,16 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
         if wait > PRESYNC_SECONDS + 0.5:
             time.sleep(wait - PRESYNC_SECONDS)
             before = clock.offset_ms
+            from game import csnipe
             page = clock.sync(wrapper, "game.php?village=%s&screen=overview" % origin)
             if target:
                 # What already walks there, so the read-back cannot take one of
                 # those for the command launched now.
-                from game import csnipe
                 clock.walking_before = csnipe.outgoing_ids(page, *target)
             if clock.offset_ms is None:
                 clock.offset_ms = before
+            elif csnipe._is_game_page(page):
+                latest.update(offset_ms=clock.offset_ms, rtt=clock.rtt, at=time.time())
             wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
             aimed_on += ", re-synced %.0fs before" % PRESYNC_SECONDS
         if on_launch:
@@ -1031,84 +1041,6 @@ def _tighten_group(command, gap, path=None):
     update(mutate, path=path)
 
 
-def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
-                  prepared=None):
-    """Prepare a command, then fire it so the troops LAND at command['arrival_ts'].
-
-    The wait is computed from the server's reported duration (not our estimate),
-    so arrival accuracy is limited only by the final request's latency/jitter,
-    not by travel-time rounding. The server clock is read again just before the
-    launch, and a sample of sends is read back to calibrate the lead.
-    `prepared` = (clock, confirm_data, duration) when run_due already did the
-    rally-point steps. Returns (ok, message)."""
-    if prepared is None:
-        prepared = prepare_timed(wrapper, command)
-    clock, confirm_data, duration, err = prepared
-    if err:
-        return False, err
-    arrival = float(command.get("arrival_ts", 0))
-    support = bool(command.get("support"))
-    results, aimed_on, lead_ms = _aim_and_fire(
-        wrapper, clock, command.get("origin_id"), arrival, duration, [confirm_data],
-        network_lead, command.get("id"), "support" if support else "attack",
-        target=(command.get("target_x"), command.get("target_y")),
-        on_launch=command.get("on_launch"))
-    ok, msg = results[0]
-    lost = msg == NO_ANSWER
-    if not ok and not (lost and duration > 0 and arrival > 0):
-        return ok, msg
-    seen = None
-    if lost:
-        # No answer is not the same as not sent: the rally point knows.
-        seen = _read_back(wrapper, clock, dict(command, guard=True), arrival, lead_ms,
-                          note=command)
-        if not command.get("outgoing_id"):
-            from game import csnipe
-            return False, "%s - %s" % (msg, (
-                "it did not leave" if csnipe.list_is_readable(wrapper, command.get("origin_id"))
-                else csnipe.UNCHECKED))
-    msg = "%s sent (server travel %ds; %s)%s" % (
-        "support" if support else "attack", duration, aimed_on,
-        " - the answer got lost, but it left" if lost else "")
-    ok = True
-    guard = command.get("guard")
-    if readback is None:
-        readback = bool(guard) or readback_due(time.time())
-    if readback and duration > 0 and arrival > 0:
-        landed_ms, cancel_url, landed = seen or _read_back(
-            wrapper, clock, command, arrival, lead_ms)
-        if landed:
-            msg += " - " + landed
-        if guard and guard.get("before_ms"):
-            keep, verdict, gap = guard_before_verdict(guard, landed_ms)
-            msg += " - " + verdict
-            if keep:
-                _tighten_group(command, gap)
-            else:
-                return False, msg + " - " + _recall(wrapper, command, cancel_url,
-                                                    (arrival - duration) * 1000)
-        elif guard:
-            keep, verdict = guard_verdict(guard, landed_ms)
-            msg += " - " + verdict
-            if not keep:
-                return False, msg + " - " + _recall(wrapper, command, cancel_url,
-                                                    (arrival - duration) * 1000)
-    return ok, msg
-
-
-def prepare_timed(wrapper, command):
-    """The rally-point steps of a single timed command, done ahead of its
-    launch: (clock, confirm_data, duration, error)."""
-    clock = GameClock()
-    confirm_data, duration, err = prepare_again(lambda: prepare_command(
-        wrapper, command.get("origin_id"), command.get("target_x"),
-        command.get("target_y"), command.get("units") or {},
-        support=bool(command.get("support")), clock=clock,
-        keep=command.get("keep"), building=command.get("building")),
-        float(command.get("send_ts") or 0), wrapper)
-    return clock, confirm_data, duration, err
-
-
 def resolve_train_waves(wrapper, origin_id, units, spec, notes):
     """Split a train against the village's troops as they stand right now.
 
@@ -1163,58 +1095,154 @@ def resolve_train_waves(wrapper, origin_id, units, spec, notes):
     return split_train(counts, mode=spec.get("mode") or "front", escort=escort)
 
 
-def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
-    """Fire a noble train so the first wave LANDS at command['arrival_ts'].
+class _Job:
+    """One claimed command on its way through run_due."""
 
-    Every wave is prepared up front (open + confirm, during the pre-stage
-    window), so when the launch moment comes only the bare launch requests are
-    left and the waves leave back-to-back - the gap between them is one request
-    round-trip, not a whole rally-point sequence.
+    def __init__(self, command):
+        self.command = command
+        self.id = command.get("id")
+        self.origin = str(command.get("origin_id"))
+        self.target = (command.get("target_x"), command.get("target_y"))
+        self.arrival = float(command.get("arrival_ts") or 0)
+        self.send_ts = float(command.get("send_ts") or 0)
+        self.train = bool(command.get("waves"))
+        self.support = bool(command.get("support"))
+        self.waves = list(command.get("waves") or [command.get("units") or {}])
+        # A train queued with "all" is split on what is home when it is prepared.
+        self.resolve = self.train and bool((command.get("train") or {}).get("dynamic"))
+        self.clock = GameClock()
+        self.next_wave = 0
+        self.confirms = []            # (wave index, launch form, travel seconds)
+        self.notes, self.failed = [], []
+        self.error = None
+        self.retry_at = 0.0
+        self.lead_ms = 0.0
 
-    Preparing a wave does not spend troops, and each wave is a disjoint slice of
-    what is home, so the confirms all pass and the launches still validate as
-    the earlier waves consume their share. Returns (ok, message).
-    """
-    waves = command.get("waves") or []
-    origin = command.get("origin_id")
-    x, y = command.get("target_x"), command.get("target_y")
-    notes = []
+    @property
+    def steps(self):
+        """Requests rounds still needed before it can be launched."""
+        if self.error:
+            return 0
+        return int(self.resolve) + len(self.waves) - self.next_wave
 
-    spec = command.get("train") or {}
-    if spec.get("dynamic"):
-        # The command was queued with "all": read the village now and split what
-        # is actually standing there, so troops that were out farming when this
-        # was scheduled still ride along - and troops that never came back do
-        # not make the whole train fail on a count that no longer exists.
-        waves, err = prepare_again(lambda: resolve_train_waves(
-            wrapper, origin, command.get("units") or {}, spec, notes),
-            float(command.get("send_ts") or 0) - 3, wrapper)
-        if err:
-            return False, err
+    @property
+    def duration(self):
+        return self.confirms[0][2] if self.confirms else 0
 
-    clock = GameClock()
-    prepared, failed = [], []
-    for index, units in enumerate(waves):
-        confirm_data, duration, err = prepare_again(
-            lambda: prepare_command(wrapper, origin, x, y, units, clock=clock),
-            float(command.get("send_ts") or 0) - 3 * (len(waves) - index - 1), wrapper)
-        if err:
-            if index == 0:
-                # The first wave carries the army (front-loaded) or an equal
-                # share of it; without it there is no train worth sending.
-                return False, "wave 1 could not be prepared: %s" % err
-            failed.append("wave %d: %s" % (index + 1, err))
-            continue
-        prepared.append((index, confirm_data, duration))
+    def launch_ts(self):
+        """The launch moment as far as it is known, in epoch seconds."""
+        if self.duration > 0 and self.arrival > 0:
+            return self.arrival - self.duration
+        return self.send_ts
 
-    arrival = float(command.get("arrival_ts", 0))
-    duration = prepared[0][2]
-    results, aimed_on, lead_ms = _aim_and_fire(
-        wrapper, clock, origin, arrival, duration, [p[1] for p in prepared],
-        network_lead, command.get("id"), "attack", target=(x, y),
-        on_launch=command.get("on_launch"))
-    sent, errors, unsure = [], list(failed), []
-    for (index, _cd, _duration), (ok, msg) in zip(prepared, results):
+
+def _prepare_step(wrapper, job):
+    """One round of rally-point requests for a job. A lost request leaves the
+    step standing, to be done again shortly."""
+    command = job.command
+    if job.resolve:
+        notes = []
+        waves, err = resolve_train_waves(wrapper, command.get("origin_id"),
+                                         command.get("units") or {},
+                                         command.get("train") or {}, notes)
+        if not err:
+            job.waves, job.resolve = waves, False
+            job.notes.extend(notes)
+    else:
+        confirm, duration, err = prepare_command(
+            wrapper, command.get("origin_id"), job.target[0], job.target[1],
+            job.waves[job.next_wave], support=job.support, clock=job.clock,
+            keep=command.get("keep"), building=command.get("building"))
+        if not err:
+            job.confirms.append((job.next_wave, confirm, duration))
+            job.next_wave += 1
+    if not err:
+        return
+    # What still has to be done after this step has to fit in as well.
+    until = job.launch_ts() - PREPARE_RETRY_SECONDS - _step_seconds() * (job.steps - 1)
+    if err in TRANSIENT_ERRORS and time.time() + _step_seconds() < until:
+        from game import csnipe
+        csnipe._refresh_cookies(wrapper)
+        job.retry_at = time.time() + PREPARE_RETRY_SECONDS
+        return
+    if job.train and job.confirms:
+        # The first wave carries the army or a share of it, so it has to be
+        # there; a later one that fails only makes the train shorter.
+        job.failed.append("wave %d: %s" % (job.next_wave + 1, err))
+        job.next_wave += 1
+    else:
+        job.error = "wave 1 could not be prepared: %s" % err \
+            if job.train and not job.resolve else err
+
+
+def _launch(wrapper, job, network_lead, latest, path=None):
+    """Fire a prepared job at its moment. Returns what is left to look into
+    afterwards (a function giving the final (ok, message)), or the outcome."""
+    command = job.command
+    results, aimed_on, job.lead_ms = _aim_and_fire(
+        wrapper, job.clock, command.get("origin_id"), job.arrival, job.duration,
+        [c[1] for c in job.confirms], network_lead, job.id,
+        "support" if job.support else "attack", target=job.target,
+        on_launch=lambda: _mark_launching(job.id, path), latest=latest)
+    return lambda: (_settle_train if job.train else _settle_single)(
+        wrapper, job, results, aimed_on)
+
+
+def _wants_look(job, timed):
+    """Whether a launch is to be read back, and whether that decides about it."""
+    guard = bool(job.command.get("guard")) and not job.train
+    return timed and (guard or readback_due(time.time())), guard
+
+
+def _settle_single(wrapper, job, results, aimed_on):
+    """What became of a single command: read back, judged by its guard, and
+    recalled if that says so. Returns (ok, message)."""
+    command, clock = job.command, job.clock
+    ok, msg = results[0]
+    timed = job.duration > 0 and job.arrival > 0
+    lost = msg == NO_ANSWER
+    if not ok and not (lost and timed):
+        return ok, msg
+    seen = None
+    if lost:
+        # No answer is not the same as not sent: the rally point knows.
+        from game import csnipe
+        seen = _read_back(wrapper, clock, dict(command, guard=True), job.arrival,
+                          job.lead_ms, note=command)
+        if not command.get("outgoing_id"):
+            return False, "%s - %s" % (msg, (
+                "it did not leave" if csnipe.list_is_readable(wrapper, job.origin)
+                else csnipe.UNCHECKED))
+    msg = "%s sent (server travel %ds; %s)%s" % (
+        "support" if job.support else "attack", job.duration, aimed_on,
+        " - the answer got lost, but it left" if lost else "")
+    look, _ = _wants_look(job, timed)
+    if not look:
+        return True, msg
+    guard = command.get("guard")
+    landed_ms, cancel_url, landed = seen or _read_back(
+        wrapper, clock, command, job.arrival, job.lead_ms)
+    if landed:
+        msg += " - " + landed
+    if not guard:
+        return True, msg
+    if guard.get("before_ms"):
+        keep, verdict, gap = guard_before_verdict(guard, landed_ms)
+        if keep:
+            _tighten_group(command, gap, path=job.path)
+    else:
+        keep, verdict = guard_verdict(guard, landed_ms)
+    msg += " - " + verdict
+    if keep:
+        return True, msg
+    return False, msg + " - " + _recall(wrapper, command, cancel_url,
+                                        (job.arrival - job.duration) * 1000)
+
+
+def _settle_train(wrapper, job, results, aimed_on):
+    """What became of a train: which waves left. Returns (ok, message)."""
+    sent, errors, unsure = [], list(job.failed), []
+    for (index, _cd, _duration), (ok, msg) in zip(job.confirms, results):
         if ok:
             sent.append(index + 1)
         elif msg == NO_ANSWER:
@@ -1224,9 +1252,9 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
     if unsure:
         # Count what is really walking there now.
         from game import csnipe
-        before = getattr(clock, "walking_before", None)
+        before = getattr(job.clock, "walking_before", None)
         now = csnipe.outgoing_ids(
-            wrapper.get_url("game.php?village=%s&screen=overview" % origin), x, y)
+            wrapper.get_url("game.php?village=%s&screen=overview" % job.origin), *job.target)
         left = len(now - before) - len(sent) if now is not None and before is not None else 0
         for index in unsure:
             if left > 0:
@@ -1235,81 +1263,191 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
             else:
                 errors.append("wave %d: %s" % (index, NO_ANSWER))
         sent.sort()
-
     if not sent:
         return False, "no wave left the village (%s)" % ("; ".join(errors) or "unknown")
     message = "train sent: %d/%d waves (server travel %ds; %s)" % (
-        len(sent), len(waves), duration, aimed_on)
-    if 1 in sent and duration > 0 and arrival > 0 and readback_due(time.time()):
-        landed = _read_back(wrapper, clock, command, arrival, lead_ms)[2]
+        len(sent), len(job.waves), job.duration, aimed_on)
+    timed = job.duration > 0 and job.arrival > 0
+    if 1 in sent and _wants_look(job, timed)[0]:
+        landed = _read_back(wrapper, job.clock, job.command, job.arrival, job.lead_ms)[2]
         if landed:
             message += " - wave 1 " + landed
-    for detail in notes + errors:
+    for detail in job.notes + errors:
         message += " - %s" % detail
     return True, message
 
 
-def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None):
-    """Claim and fire every command entering its pre-stage window. Each is claimed
-    (pending -> sending) atomically so it fires exactly once, prepared, fired at
-    the precise moment, then marked sent/failed. Returns the number sent.
+# How long one round of rally-point requests took lately (seconds). Decides what
+# still fits in front of a launch and how early a busy stretch has to be begun.
+_step_times = []
+STEP_SECONDS_GUESS = 3.0
+# Never planned with less: a few quick ones say little about the next twenty,
+# and beginning too early costs nothing.
+STEP_SECONDS_PLAN = 2.5
+# A command is not prepared longer than this before its launch, however busy:
+# the form's token and the troops counted for it have to be current.
+MAX_PRESTAGE_SECONDS = 120
 
-    All single commands claimed together are prepared FIRST and only then fired,
-    soonest first, each at its own moment: preparing one while another's launch
-    moment passes is how two commands due seconds apart used to leave the second
-    one late. Trains still run one at a time (their waves are already fired
-    back-to-back from one prepare). Two launches closer than SEND_SPACING_MS
-    get a warning in the result: the game will push the later one 100ms."""
-    sent = 0
-    claimed = sorted(claim_due(path=path, lead=lead),
-                     key=lambda c: float(c.get("send_ts", 0)))
-    singles = [c for c in claimed if not c.get("waves")]
-    trains = [c for c in claimed if c.get("waves")]
-    prepared = {}
-    for c in singles:
-        try:
-            prepared[c.get("id")] = prepare_timed(wrapper, c)
-        except Exception as exc:
-            prepared[c.get("id")] = (None, None, 0, "exception: %s" % exc)
 
-    def launch_ms(c):
-        clock, _cd, duration, err = prepared.get(c.get("id")) or (None, None, 0, "x")
-        if err or not duration:
-            return None
-        return float(c.get("arrival_ts", 0)) * 1000.0 - duration * 1000.0
+def _step_seconds():
+    """What to allow for one preparation step: the slowest of the recent ones."""
+    return max(_step_times[-6:]) if _step_times else STEP_SECONDS_GUESS
 
-    def when(c):
-        return launch_ms(c) or float(c.get("send_ts", 0)) * 1000.0
 
-    moments = {c.get("id"): launch_ms(c) for c in singles}
-    for c in sorted(trains + singles, key=when):
-        cid = c.get("id")
-        c["on_launch"] = lambda cid=cid: _mark_launching(cid, path)
-        try:
-            if c.get("waves"):
-                ok, msg = execute_timed_train(wrapper, c, network_lead=network_lead)
-            else:
-                ok, msg = execute_timed(wrapper, c, network_lead=network_lead,
-                                        prepared=prepared.get(cid))
-                mine = launch_ms(c)
-                if ok and mine is not None:
-                    close = send_conflicts(mine, [m for k, m in moments.items() if k != cid])
-                    if close:
-                        msg += " - another send %dms away: the game spaces sends 100ms" \
-                               % min(abs(m - mine) for m in close)
-        except Exception as exc:  # never let one bad command kill the loop
-            ok, msg = False, "exception: %s" % exc
-        _set_status(cid, "sent" if ok else "failed", path=path,
+def _timed_step(action, *args):
+    began = time.time()
+    try:
+        return action(*args)
+    finally:
+        _step_times.append(time.time() - began)
+        del _step_times[:-6]
+
+
+def _command_steps(command):
+    """Preparation steps a queued command will take."""
+    spec = command.get("train") or {}
+    waves = max(len(command.get("waves") or []), int(spec.get("max_waves") or 0), 1)
+    return waves + (1 if spec.get("dynamic") else 0)
+
+
+def start_moments(commands, lead=PRESTAGE_SECONDS, step=None, launches=()):
+    """{command id: epoch seconds at which its preparation has to begin}. Pure.
+
+    Normally that is its pre-stage. But preparing needs a gap between launches
+    that is long enough: of commands leaving close together all have to be ready
+    before the first one goes, so then it begins earlier. `launches` are the
+    send moments of commands that are already being worked on."""
+    step = max(_step_seconds(), STEP_SECONDS_PLAN) if step is None else step
+    line = [(float(c.get("send_ts") or 0), c) for c in commands]
+    line += [(float(moment), None) for moment in launches]
+    line.sort(key=lambda item: item[0])
+    deadlines, previous, ready_by = [], None, 0.0
+    for send, command in line:
+        needed = _command_steps(command) * step if command else step
+        if previous is None or send - previous > needed + 1.0:
+            ready_by = send - (PRESYNC_SECONDS if previous is None else 0.5)
+        deadlines.append(ready_by)
+        previous = send
+    starts, after = {}, float("inf")
+    for (send, command), ready_by in reversed(list(zip(line, deadlines))):
+        if command is None:
+            continue
+        after = min(after, ready_by) - _command_steps(command) * step - 0.3
+        starts[command.get("id")] = max(min(send - command_prestage(command, lead), after),
+                                        send - MAX_PRESTAGE_SECONDS)
+    return starts
+
+
+def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None,
+            refresh=None):
+    """Prepare and fire every command that is due, and keep going for as long as
+    there is one. Returns the number sent.
+
+    Everything runs on one timeline. A launch has the right of way: preparing
+    the next commands, and looking up where earlier ones landed, happens in the
+    room between launches. New commands are claimed (pending -> sending, each by
+    exactly one caller) as they come due along the way. Two launches closer than
+    SEND_SPACING_MS get a warning in the result: the game will push the later
+    one 100ms."""
+    jobs, settling, taken, moments = [], [], set(), {}
+    latest = {}                       # the last clock reading taken for a launch
+    sent = refreshed = 0
+    first = True
+
+    def finish(job, ok, msg):
+        nonlocal sent
+        command = job.command
+        mine = moments.get(job.id)
+        if ok and mine is not None and not job.train:
+            close = send_conflicts(mine, [m for k, m in moments.items() if k != job.id])
+            if close:
+                msg += " - another send %dms away: the game spaces sends 100ms" \
+                       % min(abs(m - mine) for m in close)
+        _set_status(job.id, "sent" if ok else "failed", path=path,
                     result=msg, sent_at=int(time.time()),
-                    **({"outgoing_id": c["outgoing_id"]} if c.get("outgoing_id") else {}))
-        logger.info(
-            "Scheduled attack %s %s -> %s|%s: %s",
-            cid, c.get("origin_id"), c.get("target_x"), c.get("target_y"), msg,
-        )
+                    **({"outgoing_id": command["outgoing_id"]}
+                       if command.get("outgoing_id") else {}))
+        logger.info("Scheduled attack %s %s -> %s|%s: %s", job.id,
+                    command.get("origin_id"), job.target[0], job.target[1], msg)
         if ok:
             sent += 1
-        elif not c.get("guard_missed"):
-            report_failure(c, msg)
+        elif not command.get("guard_missed"):
+            report_failure(command, msg)
+
+    def attempt(job, action, *args):
+        """Never let one bad command kill the loop."""
+        try:
+            return action(*args)
+        except Exception as exc:
+            logger.debug("scheduled attack %s", job.id, exc_info=True)
+            job.error = "exception: %s" % exc
+            return None
+
+    while True:
+        now = time.time()
+        if refresh and now - refreshed > 60:
+            refresh()
+            refreshed = now
+        # -- what is due by now
+        waiting = [c for c in load_schedule(path) if c.get("status") == "pending"]
+        starts = start_moments(waiting, lead, launches=[j.launch_ts() for j in jobs])
+        early = {cid for cid, start in starts.items() if start <= now}
+        if first or early:
+            for command in sorted(claim_due(path=path, lead=lead,
+                                            **({"ids": early} if early else {})),
+                                  key=lambda c: float(c.get("send_ts", 0))):
+                if command.get("id") not in taken:
+                    taken.add(command.get("id"))
+                    job = _Job(command)
+                    job.path = path
+                    jobs.append(job)
+            first = False
+        for job in [j for j in jobs if j.error]:
+            jobs.remove(job)
+            finish(job, False, job.error)
+        if not jobs and not settling:
+            break
+
+        ready = sorted((j for j in jobs if not j.steps), key=lambda j: j.launch_ts())
+        room = ready[0].launch_ts() - now if ready else float("inf")
+
+        # -- prepare, if it fits before the next launch
+        todo = []
+        for job in sorted((j for j in jobs if j.steps), key=lambda j: j.send_ts):
+            # Two commands of one village share its troops: the later one is not
+            # counted before the earlier one took what it needs.
+            ahead = [j for j in jobs if j is not job and j.origin == job.origin
+                     and j.send_ts <= job.send_ts and jobs.index(j) < jobs.index(job)]
+            if not ahead or now >= job.send_ts - PRESYNC_SECONDS - _step_seconds():
+                todo.append(job)
+        due = [j for j in todo if j.retry_at <= now]
+        if due and room > _step_seconds() + 0.1:
+            attempt(due[0], _timed_step, _prepare_step, wrapper, due[0])
+            job = due[0]
+            if not job.error and not job.steps and job.duration:
+                moments[job.id] = (job.arrival - job.duration) * 1000.0
+            continue
+
+        # -- look into earlier launches, if that fits
+        if settling and room > PRESYNC_SECONDS + _step_seconds() + 1.0 or (
+                settling and now - settling[0][2] > 90 and room > _step_seconds()):
+            job, settle, _ = settling.pop(0)
+            outcome = attempt(job, settle)
+            finish(job, *(outcome or (False, job.error)))
+            continue
+
+        # -- launch, or wait for what comes first
+        if ready and room <= PRESYNC_SECONDS + 1.0:
+            job = ready[0]
+            settle = attempt(job, _launch, wrapper, job, network_lead, latest, path)
+            if settle is None:
+                continue              # it crashed: reported as failed above
+            jobs.remove(job)
+            settling.append((job, settle, time.time()))
+            continue
+        pause = min([1.0, room - PRESYNC_SECONDS - 0.9]
+                    + [j.retry_at - now for j in todo if j.retry_at > now])
+        time.sleep(max(0.02, pause))
     return sent
 
 

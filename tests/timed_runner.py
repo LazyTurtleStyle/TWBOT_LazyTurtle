@@ -17,6 +17,7 @@ def new_game(monkeypatch, tmp_path, **kwargs):
     game = Game(monkeypatch, **kwargs)
     monkeypatch.setattr(attack_scheduler, "_reported_at", 0.0)
     monkeypatch.setattr(attack_scheduler, "_unreported", [])
+    monkeypatch.setattr(attack_scheduler, "_step_times", [], raising=False)
     game.sent = []
     def send(message, category=None):
         game.sent.append(message)

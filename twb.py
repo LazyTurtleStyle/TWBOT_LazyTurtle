@@ -1070,10 +1070,10 @@ class TWB:
                     time.sleep(wait)
                 if not self.should_run:
                     break
-                session = FileManager.load_json_file("cache/session.json")
-                if session and session.get("cookies"):
-                    sender.web.cookies.update(session["cookies"])
-                attack_scheduler.run_due(sender, lead=prestage, network_lead=network_lead)
+                attack_scheduler.run_due(
+                    sender, lead=prestage, network_lead=network_lead,
+                    refresh=lambda: csnipe._refresh_cookies(sender))
+                time.sleep(0.05)      # never spin, whatever the queue holds
             except Exception as exc:
                 logger.warning("Scheduled attack runner error: %s", exc)
                 time.sleep(2)
