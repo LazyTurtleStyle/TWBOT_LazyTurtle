@@ -62,3 +62,35 @@ def test_a_cycle_that_did_not_open_the_village_does_not_count(monkeypatch, tmp_p
                         None if self.cycles + 1 == skipped else "building")
     assert run(monkeypatch, tmp_path, 3, lambda v, c: True) == []
     assert len(run(monkeypatch, tmp_path, 4, lambda v, c: True)) == 1
+
+
+# -- the overview: without it no village gets a turn at all ----------------------
+
+def overview_messages(monkeypatch, tmp_path, pages):
+    """Run until the overview loads for the last time in `pages`."""
+    good = sum(page is not None for page in pages)
+    bot = make_bot(monkeypatch, tmp_path, Wrapper(pages), cycles=good)
+    sent = []
+    monkeypatch.setattr(twb.Notification, "send",
+                        lambda message, category=None: sent.append((category, message)))
+    bot.run()
+    return [(c, m) for c, m in sent if "overview" in m.lower()]
+
+
+def test_two_failed_overviews_stay_quiet(monkeypatch, tmp_path):
+    assert overview_messages(monkeypatch, tmp_path, [None, None, BOTH]) == []
+
+
+def test_the_third_failed_overview_sends_one_crash_message(monkeypatch, tmp_path):
+    messages = overview_messages(monkeypatch, tmp_path, [None] * 7 + [BOTH])
+    assert [category for category, _ in messages] == ["crash"]
+
+
+def test_an_overview_that_loads_starts_the_count_over(monkeypatch, tmp_path):
+    pages = [None, None, BOTH, None, None, BOTH]
+    assert overview_messages(monkeypatch, tmp_path, pages) == []
+    pages = [None] * 3 + [BOTH] + [None] * 3 + [BOTH]
+    monkeypatch.undo()
+    again = tmp_path / "again"
+    again.mkdir()
+    assert len(overview_messages(monkeypatch, again, pages)) == 2

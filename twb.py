@@ -136,7 +136,7 @@ ACTIVE_WORLD = None
 LOST_AFTER_OVERVIEWS = 3
 REMOVED_VILLAGES_FILE = "cache/removed_villages.json"
 
-# A village failing this many cycles in a row is worth a message.
+# A village, or the overview, failing this many cycles in a row is worth a message.
 FAILING_ALERT_CYCLES = 3
 
 
@@ -206,6 +206,8 @@ class TWB:
         self.missing_villages = {}
         # {village_id: number of its turns in a row that ended in an error}
         self.failed_cycles = {}
+        # Number of cycles in a row in which the overview did not load.
+        self.failed_overviews = 0
         # {village_id: {unit: count}} held back for the armed noble jobs this
         # cycle, see noble_escort_reserve().
         self.troop_reserve = {}
@@ -654,6 +656,16 @@ class TWB:
         config = FileManager.update_json_file("config.json", add)
         print("Deployed new configuration file")
         return config
+
+    def report_failing_overview(self):
+        """Send one message when the overview did not load for
+        FAILING_ALERT_CYCLES cycles in a row: no village gets a turn then."""
+        self.failed_overviews = self.failed_overviews + 1 if self.overview_failed else 0
+        if self.failed_overviews == FAILING_ALERT_CYCLES:
+            Notification.send(
+                "TWB: the overview could not be loaded %d cycles in a row, so no "
+                "village gets a turn. The bot keeps trying; the log has the "
+                "details." % FAILING_ALERT_CYCLES, category="crash")
 
     def report_failing_villages(self, errors):
         """Send one message about the villages that now failed
@@ -1646,6 +1658,7 @@ class TWB:
             else:
                 config = self.config()
                 overview_page, config = self.get_overview(config)
+                self.report_failing_overview()
                 if self.overview_failed or self.session_logged_out:
                     # Logged out: don't run villages on a dead session. Wait a
                     # normal cycle and retry (a refreshed cookie auto-recovers via
