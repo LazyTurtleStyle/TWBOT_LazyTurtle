@@ -100,3 +100,12 @@ def test_a_bad_connection_leaves_no_dodge_behind(monkeypatch, tmp_path):
         for hit in game.incomings:
             assert any(c.origin == hit["target"] and c.send_ms < hit["arrive_ms"] < c.return_ms
                        for c in game.commands), (seed, hit)
+
+
+def test_a_dodge_whose_answer_and_read_back_got_lost_comes_home(monkeypatch, tmp_path):
+    from test_timing_retry import outage_at_launch
+    game = dodging(monkeypatch, tmp_path)
+    outage_at_launch(game, 6)
+    run(monkeypatch, game, "dodge_runner", START + 1500)
+    trip, = game.commands
+    assert 0 < trip.return_ms - game.hit < 12_000

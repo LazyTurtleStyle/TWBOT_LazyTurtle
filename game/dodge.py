@@ -754,6 +754,12 @@ def _send(wrapper, clock, entry, settings, path):
         _patch(did, path=path, **out)
         ok, msg = attack_scheduler.fire_command(wrapper, vid, confirm,
                                                 expect="support")
+        if not ok and msg == attack_scheduler.NO_ANSWER:
+            # It may well have left. It stays "out" until the rally point says
+            # otherwise (_find_launched), which is a matter of seconds.
+            _event(did, "the launch to %s|%s got no answer - looking whether it left"
+                   % (tx, ty), path=path)
+            return True
         if not ok:
             # The game may have made a command anyway; never leave the troops
             # walking without a planned cancel.
