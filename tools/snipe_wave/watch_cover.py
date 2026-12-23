@@ -1,6 +1,11 @@
 import json,glob,time,urllib.request,os
 os.chdir('/root/TWB/worlds/nl116')
 seen=set()
+def ask(url):
+    # with the dashboard's key, for when it has a password (webmanager/auth.py)
+    f='/root/TWB/cache/dashboard.json'
+    key=json.load(open(f)).get('key','') if os.path.exists(f) else ''
+    return urllib.request.urlopen(urllib.request.Request(url,headers={'X-TWB-Key':key}),timeout=20)
 def groups():
     inc=[json.load(open(f)) for f in glob.glob('cache/incomings/*.json')]
     g={}
@@ -26,7 +31,7 @@ while True:
                     # a hit before the train's first noble only covers that noble:
                     # a front-loaded first noble can kill it. Behind it, it covers the train.
                     if sm==hm or (gid is not None and not first_in_group and g.get((tid,sm))==gid):
-                        r=json.load(urllib.request.urlopen(f"http://127.0.0.1:5000/app/snipe/cancel?world=nl116&id={s['id']}",timeout=20))
+                        r=json.load(ask(f"http://127.0.0.1:5000/app/snipe/cancel?world=nl116&id={s['id']}"))
                         print(time.strftime('%T'),'hit by',h['village_name'][:3],'on',h['target_name'][:3],'.%03d'%(hm%1000),'-> cancelled',s['village_name'][:3],'.%03d'%(sm%1000),r.get('state'),flush=True)
     except Exception as e:
         print(time.strftime('%T'),'error',e,flush=True)

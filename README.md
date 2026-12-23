@@ -297,7 +297,19 @@ That address is a private one: it only exists inside your own network. On mobile
 - **Windows**: edit the `set "PORT=5000"` line near the top of `start.bat`.
 - **Docker**: set `PORT` in your `.env`; that's the port on the host side. To pin it to one address as well, change the mapping in `docker-compose.yml` to `"192.168.1.42:5000:5000"`.
 
-> **Never port-forward the dashboard to the internet** to get around this. It has no login of any kind: anyone who finds the open port controls your bot and your account.
+> **Never port-forward the dashboard to the internet** to get around this. Your password is sent without encryption, and whoever gets in controls your bot and your account.
+
+### A password for the dashboard
+
+The first time you open the dashboard it asks whether you want a password. It's optional: choose **Go on without a password** and nothing changes. You can set, change or remove it later under **Settings → Password**.
+
+- Each device logs in once and stays logged in for 90 days after its last visit. Changing the password logs out every other device.
+- After five wrong passwords from one address it has to wait, longer every time.
+- **The browser extension** has to be downloaded again after you set or change the password.
+- **Your own scripts** send the `key` from `cache/dashboard.json` in an `X-TWB-Key` header.
+- **Forgot it?** On the machine of the bot, in the TWB folder, run `python3 webmanager/auth.py reset`. On Docker: `docker compose exec twb python3 webmanager/auth.py reset`.
+
+On your own WiFi the password travels unencrypted, like everything else on a plain `http://` address. Over Tailscale or WireGuard it is encrypted.
 
 **Jumping into the game yourself:** see [Opening the game yourself, without killing the bot](#opening-the-game-yourself-without-killing-the-bot).
 

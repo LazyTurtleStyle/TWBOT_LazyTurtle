@@ -2,6 +2,22 @@
 // so a freshly downloaded extension works without touching Options.
 const DEFAULT_SERVER = "http://localhost:5000";
 const DEFAULT_WORLD = "";
+// Lets the extension in when the dashboard has a password. A new password makes
+// a new key, so the extension has to be downloaded again then.
+const DEFAULT_KEY = "";
+
+function askBot(url, options) {
+	const all = Object.assign({}, options);
+	if (DEFAULT_KEY) all.headers = Object.assign({ "X-TWB-Key": DEFAULT_KEY }, all.headers);
+	return fetch(url, all).then(function (resp) {
+		if (resp.headers.get("X-TWB-Login")) {
+			const e = new Error("the dashboard has a new password - download the extension again from the Open Game page");
+			e.old = true;
+			throw e;
+		}
+		return resp;
+	});
+}
 
 function flashBadge(text, color) {
 	chrome.action.setBadgeText({ text: text });
@@ -13,7 +29,7 @@ async function restoreSession(base, world) {
 	try {
 		let exportUrl = base + "/app/tw-cookies-export";
 		if (world) exportUrl += "?world=" + encodeURIComponent(world);
-		const resp = await fetch(exportUrl);
+		const resp = await askBot(exportUrl);
 		if (!resp.ok) throw new Error("webmanager returned HTTP " + resp.status);
 		const cookies = await resp.json();
 		if (!cookies.length) throw new Error("no cookies in bot session");
@@ -42,6 +58,7 @@ async function restoreSession(base, world) {
 		flashBadge("OK", "#93A56A");
 	} catch (e) {
 		console.error("TWB session restore failed:", e);
+		if (e.old) chrome.tabs.create({ url: base + "/app/tw-open" });
 		flashBadge("ERR", "#D24B3E");
 	}
 }
@@ -75,7 +92,7 @@ async function findGameHost(world) {
 async function postForm(url, field, value) {
 	const body = new URLSearchParams();
 	body.set(field, value);
-	const resp = await fetch(url, { method: "POST", body: body });
+	const resp = await askBot(url, { method: "POST", body: body });
 	if (!resp.ok) throw new Error("webmanager returned HTTP " + resp.status);
 	const data = await resp.json();
 	if (!data || !data.ok) throw new Error((data && data.error) || "the bot rejected those cookies");

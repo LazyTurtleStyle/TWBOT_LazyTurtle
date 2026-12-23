@@ -34,7 +34,11 @@
 			if (!r.ok || d.ok === false) throw new Error(d.error || 'the dashboard refused it');
 			return d;
 		}));
-	window.ui = {toast, ask, post, esc};
+	/* Logged out in the meantime, for example by a new password: back to the login page. */
+	const login = () => { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search + location.hash); };
+	const plain = window.fetch;
+	window.fetch = (...a) => plain(...a).then(r => { if (r.headers.get('X-TWB-Login')) login(); return r; });
+	window.ui = {toast, ask, post, esc, login};
 
 	/* ---------- settings ---------- */
 	function read(row) {

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en" data-theme="{{ theme }}">
+<head>
+	<meta charset="utf-8">
+	<meta name="viewport" content="width=device-width, initial-scale=1">
+	<title>{{ 'Welcome' if first else 'Log in' }} · TWB</title>
+	<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+	<link rel="stylesheet" href="{{ asset('dashboard.css') }}">
+</head>
+<body>
+<main class="login">
+	<h1 class="brand-name">T<span>W</span>B</h1>
+	{% if first %}
+	<div><h2>Do you want a password?</h2>
+		<p class="muted">Without one, everyone on your network can open this dashboard and use your game session with it. You can change this later in Settings.</p></div>
+	{% endif %}
+	<form class="panel" method="post" action="{{ '/welcome' if first else '/login' }}" id="login">
+		<div class="panel-body stackv">
+			<div><label for="password">{{ 'New password' if first else 'Password' }}</label>
+				<input class="field" id="password" name="password" type="password" autocomplete="{{ 'new-password' if first else 'current-password' }}" required {% if not first %}autofocus{% endif %}>
+				{% if first %}<small class="faint">At least {{ shortest }} characters.</small>{% endif %}</div>
+			{% if first %}<div><label for="again">New password again</label>
+				<input class="field" id="again" name="again" type="password" autocomplete="new-password" required></div>{% endif %}
+			{% if problem %}<div class="alert alert-danger" role="alert">{{ problem }}</div>{% endif %}
+			{% if not first %}<input type="hidden" name="next" id="next" value="{{ next }}">{% endif %}
+			<button class="btn btn-ember wide">{{ 'Set this password' if first else 'Log in' }}</button>
+			{% if not first %}<small class="faint">This device stays logged in for 90 days after your last visit.</small>{% endif %}
+		</div>
+	</form>
+	{% if first %}
+	<form method="post" action="/welcome"><button class="btn wide" name="open" value="1">Go on without a password</button></form>
+	{% else %}
+	<details class="about"><summary>Forgot the password?</summary><div><p>On the machine of the bot, in the TWB folder, run:</p><p><code>python3 webmanager/auth.py reset</code></p><p>Then open the dashboard. It asks for a new one.</p></div></details>
+	{% endif %}
+</main>
+{% if not first %}<script>
+/* Keep the tab you were on: the part after the # never reaches the server. */
+document.getElementById('login').addEventListener('submit', function () {
+	var next = document.getElementById('next');
+	if (location.hash && next.value.indexOf('#') < 0) next.value += location.hash;
+});
+</script>{% endif %}
+</body>
+</html>

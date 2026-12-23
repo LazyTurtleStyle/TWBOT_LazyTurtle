@@ -89,9 +89,11 @@ for nb in sorted(nobles,key=lambda n:n['hit']):
 print(len(out),'new snipes')
 if not DRY:
     import urllib.request
+    # the dashboard's key, for when it has a password (webmanager/auth.py)
+    key=json.load(open('/root/TWB/cache/dashboard.json')).get('key','') if os.path.exists('/root/TWB/cache/dashboard.json') else ''
     g=collections.defaultdict(list)
     for o in out: g[(o['tid'],o['cid'],o['hit'],o['aim'],o['keep'])].append({'village_id':o['v'],'units':o['units'],'pace_unit':o['pace']})
     for (tid,cid,hit,aim,keep),opts in g.items():
         body={'incoming_id':cid,'target_village_id':tid,'tribe_target_id':None,'land_ms':aim,'hit_ms':hit,'options':opts,'shortfall':'scale','min_pct':80,'boost':1.0,'max_delta_ms':keep}
-        r=json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5000/app/snipe/arm?world=nl116',data=json.dumps(body).encode(),headers={'Content-Type':'application/json'}),timeout=30))
+        r=json.load(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:5000/app/snipe/arm?world=nl116',data=json.dumps(body).encode(),headers={'Content-Type':'application/json','X-TWB-Key':key}),timeout=30))
         print(nm(tid),'.%03d'%(hit%1000),'armed',r.get('armed'),r.get('errors') or '')

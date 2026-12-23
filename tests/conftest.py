@@ -9,6 +9,16 @@ import pytest
 
 from core.filemanager import FileManager
 from game import balancer
+from webmanager import auth
+
+
+@pytest.fixture(autouse=True)
+def no_password(monkeypatch, tmp_path_factory):
+    """The dashboard as after "Go on without a password", and never the real file."""
+    path = tmp_path_factory.mktemp("dashboard") / "dashboard.json"
+    path.write_text('{"open": true}')
+    monkeypatch.setattr(auth, "FILE", str(path))
+    monkeypatch.setattr(auth, "_said_no", False)
 
 
 @pytest.fixture(autouse=True)

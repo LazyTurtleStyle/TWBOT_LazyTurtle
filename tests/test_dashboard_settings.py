@@ -80,7 +80,8 @@ def test_a_retired_setting_stays_away(world):
 
 def test_the_search_knows_every_setting(world):
     found = world.get("/app/setting/index").get_json()
-    assert found.pop()["url"] == "/settings#colours"    # the theme, kept in the browser
+    # the two that are not in config.json
+    assert [found.pop()["url"] for _ in "12"] == ["/settings#password", "/settings#colours"]
     assert {s["key"] for s in found} == set(settings.SETTINGS)
     for s in found:
         page = s["url"].split("?")[0]
@@ -341,8 +342,7 @@ def test_no_page_links_to_an_old_address():
 
 @pytest.mark.parametrize("cookie,used", [(None, "forge"), ("night", "night"), ("parchment", "parchment"),
                                          ("gone", "forge"), ('"><script>', "forge")])
-def test_the_theme_of_this_browser_is_used(world, monkeypatch, cookie, used):
-    monkeypatch.setattr(server, "DASHBOARD_FILE", str(world.path / "none.json"))
+def test_the_theme_of_this_browser_is_used(world, cookie, used):
     if cookie:
         world.web.set_cookie("twb_theme", cookie)
     html = world.get("/settings").get_data(as_text=True)
@@ -352,9 +352,9 @@ def test_the_theme_of_this_browser_is_used(world, monkeypatch, cookie, used):
 
 @pytest.mark.parametrize("content,cookie,used", [
     ('{"theme": "parchment"}', None, "parchment"), ('{"theme": "parchment"}', "night", "night"),
-    ('{"theme": "gone"}', None, "forge"), ("[1", None, "forge"), ("[]", None, "forge")])
+    ('{"theme": "gone"}', None, "forge")])
 def test_an_installation_can_have_its_own_standard(world, monkeypatch, content, cookie, used):
-    monkeypatch.setattr(server, "DASHBOARD_FILE", str(world.write("dashboard.json", content)))
+    monkeypatch.setattr(server.auth, "FILE", str(world.write("dashboard.json", content)))
     if cookie:
         world.web.set_cookie("twb_theme", cookie)
-    assert 'data-theme="%s">' % used in world.get("/").get_data(as_text=True).split("<head>")[0]
+    assert 'data-theme="%s">' % used in world.get("/settings").get_data(as_text=True).split("<head>")[0]

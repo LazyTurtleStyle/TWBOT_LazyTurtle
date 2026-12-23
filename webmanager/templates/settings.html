@@ -9,6 +9,16 @@
 			{% for name, label in themes %}<button type="button" class="theme" role="radio" data-theme="{{ name }}" aria-checked="{{ 'true' if name == theme else 'false' }}"><b>{{ label }}</b><span aria-hidden="true"><i></i><i></i><em><u></u><u></u><u></u></em></span></button>
 			{% endfor %}
 		</div></section>
+	<section class="feature" id="password"><header><div><h2>Password</h2>
+		<p>{% if has_password %}You need the password to open the dashboard on a new device.{% else %}No password. Everyone on your network can open the dashboard, and use your game session with it.{% endif %}</p></div></header>
+		<form class="srows" id="pwform">
+			{% if has_password %}<div class="srow"><div class="sl"><label for="pw_now">Current password</label></div><div class="sc"><input id="pw_now" type="password" autocomplete="current-password" required></div></div>{% endif %}
+			<div class="srow"><div class="sl"><label for="pw_new">New password</label><p>At least {{ shortest }} characters.</p></div><div class="sc"><input id="pw_new" type="password" autocomplete="new-password"></div></div>
+			<div class="srow"><div class="sl"><label for="pw_again">New password again</label></div><div class="sc"><input id="pw_again" type="password" autocomplete="new-password"></div></div>
+			<div class="srow"><div class="sl"><p>{% if has_password %}A new password logs out all your other devices.{% endif %} If you use the browser extension, <a href="/app/tw-open">download it again</a> after setting a password.</p></div>
+				<button class="btn btn-ember">{{ 'Change the password' if has_password else 'Set the password' }}</button></div>
+			{% if has_password %}<div class="srow"><div class="flex" style="grid-column:1/-1;justify-content:flex-end;gap:10px"><button type="button" class="btn" id="pw_out">Log out here</button><button type="button" class="btn" id="pw_off">Remove password</button></div></div>{% endif %}
+		</form></section>
 	{{ settings_block('timing') }}
 	{{ settings_block('notifications') }}
 	<div class="panel"><div class="panel-body">
@@ -38,6 +48,25 @@ document.getElementById('testmsg').onclick = function () {
 	ui.post('/app/notification/test').then(function () { ui.toast('Sent. Check your Telegram chat'); })
 		.catch(function (e) { ui.toast('Not sent: ' + e.message, true); }).finally(function () { btn.disabled = false; });
 };
+(function () {
+	var get = function (id) { return document.getElementById(id) || {value: ''}; };
+	var send = function (body, done) {
+		body.current = get('pw_now').value;
+		ui.post('/app/password', body).then(function () { ui.toast(done); setTimeout(function () { location.reload(); }, 1200); })
+			.catch(function (e) { ui.toast('Not saved: ' + e.message, true); });
+	};
+	get('pwform').onsubmit = function (e) {
+		e.preventDefault();
+		send({new: get('pw_new').value, again: get('pw_again').value}, 'Password saved');
+	};
+	get('pw_out').onclick = function () { ui.post('/app/logout').then(function () { location.href = '/login'; })
+		.catch(function (e) { ui.toast('Not logged out: ' + e.message, true); }); };
+	get('pw_off').onclick = function () {
+		if (!get('pw_now').value) { ui.toast('Fill in the current password first', true); return; }
+		ui.ask('Remove the password?', 'Everyone on your network can then open the dashboard again.', 'Remove it', true)
+			.then(function (yes) { if (yes) send({remove: true}, 'Password removed'); });
+	};
+})();
 document.getElementById('nw_ua').value = navigator.userAgent;
 document.getElementById('nw_go').onclick = function () {
 	var get = function (id) { return document.getElementById(id); };

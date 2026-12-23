@@ -4,11 +4,11 @@ import os
 import sys
 sys.path.insert(0, "../")
 
-from flask import Flask, jsonify, request, render_template, redirect, Response
+from flask import Flask, g, jsonify, request, render_template, redirect, Response
 from jinja2 import UndefinedError
 
 try:
-    from webmanager import settings, settings_page
+    from webmanager import auth, settings, settings_page
     from webmanager.helpfile import buildings, unit_building, unit_list
     from webmanager.utils import (BadSetting, DataReader, BotManager, MapBuilder, BuildingTemplateManager,
                                   UnitTemplateManager, OverviewBuilder, AttackPlanner,
@@ -20,6 +20,7 @@ try:
                                   BalancerOverview, ReportAnalysisOverview,
                                   MarketOverview, PremiumOverview)
 except ImportError:
+    import auth
     import settings
     import settings_page
     from helpfile import buildings, unit_building, unit_list
@@ -37,8 +38,7 @@ bm = BotManager()
 app = Flask(__name__)
 # Debug is enabled ONLY for local binds (see the __main__ block below). The
 # Werkzeug interactive debugger runs arbitrary code on any unhandled exception,
-# so it must never be on when the panel is reachable off-host - the dashboard
-# has no authentication.
+# so it must never be on when the panel is reachable off-host.
 app.config["DEBUG"] = False
 # Template auto-reload, which Flask otherwise ties to DEBUG. Turning the
 # debugger off for an off-host bind (above) also stopped Jinja re-reading its
@@ -55,8 +55,51 @@ THEME_COOKIE = "twb_theme"
 # The themes in static/dashboard.css. The first one is the standard.
 THEMES = (("forge", "Forge"), ("night", "Night"), ("lagoon", "Lagoon"),
           ("heather", "Heather"), ("parchment", "Parchment"))
-# Choices for this installation, for browsers that made none themselves.
-DASHBOARD_FILE = os.path.join(DataReader.project_root(), "cache", "dashboard.json")
+# What anyone may open: the way in, and the looks of it.
+IN_THE_OPEN = ("/login", "/welcome")
+guesses = auth.Guesses()
+
+
+def _wants_page():
+    """A page someone opens, and not a call made by a page or a script."""
+    return (request.method == "GET" and "text/html" in request.headers.get("Accept", "")
+            and "X-Requested-With" not in request.headers)
+
+
+@app.before_request
+def _ask_for_the_password():
+    """First of all: with a password set, nothing is given to a device that did
+    not log in. The machine itself is no exception, because behind a proxy every
+    visitor looks like the machine itself."""
+    if not auth.is_set():
+        if request.path == "/" and _wants_page() and not auth.answered():
+            return redirect("/welcome")
+        return None
+    g.login_age = auth.ticket_age(request.cookies.get(auth.COOKIE))
+    if (g.login_age is not None or request.path in IN_THE_OPEN
+            or request.path.startswith("/static/")
+            or auth.key_fits(request.headers.get(auth.KEY_HEADER))):
+        return None
+    if _wants_page():
+        return redirect("/login?next=" + quote(request.full_path.rstrip("?")))
+    answer = jsonify({"ok": False, "error": "log in to the dashboard first"})
+    answer.headers["X-TWB-Login"] = "needed"
+    return answer, 401
+
+
+def _stay_logged_in(answer):
+    answer.set_cookie(auth.COOKIE, auth.ticket(), max_age=auth.STAY_SECONDS,
+                      httponly=True, samesite="Lax", secure=request.is_secure)
+    g.login_age = 0
+    return answer
+
+
+@app.after_request
+def _renew_login(answer):
+    """The 90 days count from the last visit, not from the first."""
+    if (g.get("login_age") or 0) > 24 * 3600:
+        _stay_logged_in(answer)
+    return answer
 
 
 @app.before_request
@@ -79,15 +122,15 @@ READ_ONLY = ("/app/nobles/view", "/app/nightbonus", "/app/village/groups",
 def _only_from_the_dashboard():
     """Refuse changes another website makes through the user's browser.
 
-    The panel has no login, so any page open in a browser on this network could
+    A password is optional, so any page open in a browser on this network could
     otherwise stop the bot or replace its session with one hidden image. A
     browser says where a request comes from, or (an https page calling this http
     one) keeps silent; it never leaves out that it is a browser. Scripts on the
     machine and the session extension are let through.
     """
-    if not request.path.startswith(("/app/", "/bot/")) or request.path == "/bot/log":
-        return None
-    if request.method == "GET" and request.path.startswith(READ_ONLY):
+    if request.method in ("GET", "HEAD") and (
+            not request.path.startswith(("/app/", "/bot/")) or request.path == "/bot/log"
+            or request.path.startswith(READ_ONLY)):
         return None
     source = request.headers.get("Origin") or request.headers.get("Referer")
     if source is None:
@@ -150,11 +193,7 @@ def chosen_theme():
     laptop. Without one: the "theme" in cache/dashboard.json, or the standard."""
     wanted = request.cookies.get(THEME_COOKIE)
     if wanted not in dict(THEMES):
-        try:
-            with open(DASHBOARD_FILE) as handle:
-                wanted = json.load(handle).get("theme")
-        except (OSError, ValueError, AttributeError):
-            wanted = None
+        wanted = auth.theme()
     return wanted if wanted in dict(THEMES) else THEMES[0][0]
 
 
@@ -1552,7 +1591,10 @@ def setting_index():
     return jsonify(settings_page.index() + [{
         "key": THEME_COOKIE, "name": "Colours of the dashboard", "where": "Settings",
         "help": "Theme, dark or light: %s." % ", ".join(name for _, name in THEMES),
-        "level": "basic", "url": "/settings#colours"}])
+        "level": "basic", "url": "/settings#colours"}, {
+        "key": auth.COOKIE, "name": "Password of the dashboard", "where": "Settings",
+        "help": "Set, change or remove the password, or log out on this device.",
+        "level": "basic", "url": "/settings#password"}])
 
 
 # Per-village scavenging parameters that the Farms page broadcasts account-wide.
@@ -1953,6 +1995,9 @@ def _build_extension_zip(flavour="chrome"):
                 code = code.replace(
                     'const DEFAULT_WORLD = "";',
                     'const DEFAULT_WORLD = %s;' % json.dumps(DataReader.active_world() or ""))
+                code = code.replace(
+                    'const DEFAULT_KEY = "";',
+                    'const DEFAULT_KEY = %s;' % json.dumps(auth.key()))
                 zf.writestr(fname, code)
             elif fname == "manifest.json":
                 # Point the content script at this server so the dashboard's
@@ -2188,7 +2233,105 @@ def session_page():
 
 @app.route('/settings', methods=['GET'])
 def settings_home():
-    return render_template('settings.html', data=sync())
+    return render_template('settings.html', data=sync(), has_password=auth.is_set(),
+                           shortest=auth.SHORTEST)
+
+
+def _local_path(wanted):
+    """Where to go after logging in: only a page of this dashboard, and never an
+    address that changes something."""
+    wanted = wanted or "/"
+    if (not wanted.startswith("/") or wanted.startswith("//") or "\\" in wanted
+            or any(ord(c) < 33 for c in wanted)
+            or wanted.startswith(("/app/", "/bot/")) and not wanted.startswith("/app/tw-open")):
+        return "/"
+    return wanted
+
+
+def _how_long(seconds):
+    minutes = -(-seconds // 60)
+    return "a minute" if minutes <= 1 else "%d minutes" % minutes
+
+
+def _check_password(typed):
+    """None when it is right, otherwise what to tell. Counts the wrong ones."""
+    if auth.load() is None:
+        return "cache/dashboard.json cannot be read. See below how to start again."
+    wait = guesses.wait(request.remote_addr)
+    if wait:
+        return "Too many wrong passwords. Try again in %s." % _how_long(wait)
+    if auth.check(typed):
+        guesses.right(request.remote_addr)
+        return None
+    guesses.wrong(request.remote_addr)
+    return "That is not the password."
+
+
+def _new_password_problem(new, again):
+    if len(new) < auth.SHORTEST:
+        return "Use at least %d characters." % auth.SHORTEST
+    return None if new == again else "The two passwords are not the same."
+
+
+@app.route('/login', methods=['GET', 'POST'])
+def login():
+    wanted = _local_path(request.values.get("next"))
+    if not auth.is_set() or g.login_age is not None:
+        return redirect(wanted)
+    problem = None
+    if request.method == "POST":
+        problem = _check_password(request.form.get("password"))
+        if not problem:
+            return _stay_logged_in(redirect(wanted))
+    return render_template('login.html', first=False, problem=problem, next=wanted), \
+        403 if problem else 200
+
+
+@app.route('/welcome', methods=['GET', 'POST'])
+def welcome():
+    """Asked once, on the first visit: a password, or no password."""
+    if auth.answered():
+        return redirect("/")
+    problem = None
+    if request.method == "POST":
+        if request.form.get("open"):
+            auth.keep_open()
+            return redirect("/")
+        new = request.form.get("password") or ""
+        problem = _new_password_problem(new, request.form.get("again"))
+        if not problem:
+            try:
+                auth.set_password(new)
+                return _stay_logged_in(redirect("/"))
+            except OSError:
+                problem = "The password could not be saved. You can go on without one."
+    return render_template('login.html', first=True, problem=problem, shortest=auth.SHORTEST), \
+        400 if problem else 200
+
+
+@app.route('/app/password', methods=['POST'])
+def password_set():
+    """Set, change or (with an empty new one) remove the password."""
+    body = request.get_json(silent=True) or {}
+    new = str(body.get("new") or "")
+    problem = (_check_password(body.get("current")) if auth.is_set() else None) or (
+        _new_password_problem(new, body.get("again")) if new or not body.get("remove") else None)
+    if problem:
+        raise BadSetting(problem)
+    if new:
+        auth.set_password(new)
+        return _stay_logged_in(jsonify({"ok": True}))
+    auth.set_password(None)
+    auth.keep_open()
+    return jsonify({"ok": True})
+
+
+@app.route('/app/logout', methods=['POST'])
+def logout():
+    g.login_age = None
+    answer = jsonify({"ok": True})
+    answer.delete_cookie(auth.COOKIE)
+    return answer
 
 
 @app.route('/setup', methods=['GET'])
@@ -2258,12 +2401,9 @@ if len(sys.argv) > 1:
     # Leave it off (host stays localhost) to keep it local-only.
     host = sys.argv[2] if len(sys.argv) > 2 else "localhost"
     debug = _is_local_host(host)
-    if not debug:
-        print(
-            "WARNING: dashboard bound to %s with no authentication - the "
-            "interactive debugger is disabled, but do not expose this panel to "
-            "untrusted networks." % host
-        )
+    if not debug and not auth.is_set():
+        print("WARNING: the dashboard has no password, and everyone who can reach %s:%s "
+              "can use it. You can set one on the Settings page." % (host, sys.argv[1]))
     app.run(host=host, port=sys.argv[1], debug=debug)
 else:
     # Default no-arg run binds localhost only, so the debugger is safe here.

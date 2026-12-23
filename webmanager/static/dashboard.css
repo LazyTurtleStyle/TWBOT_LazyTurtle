@@ -170,6 +170,10 @@ dialog.sheet::backdrop { background: var(--veil); }
 .sheet .btn { min-height: 46px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
 .wide { width: 100%; }
+/* The login page, and the question on the first visit. */
+.login { width: min(400px, 100% - 32px); margin: 0 auto; padding: 12vh 0 40px; display: grid; gap: 18px; }
+.login h1 { font-size: 40px; text-align: center; } .login h2 { margin: 0 0 6px; } .login p { margin: 0; }
+.login label { display: block; margin-bottom: 6px; } .login .alert { margin: 0; }
 .hit { display: block; min-height: 56px; padding: 9px 2px; border-bottom: 1px solid var(--line-soft); color: var(--ink); text-decoration: none; }
 .hit:hover { color: var(--accent); text-decoration: none; }
 .hit b { display: block; font-weight: 600; }
