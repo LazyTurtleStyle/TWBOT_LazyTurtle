@@ -734,6 +734,10 @@ def _send(wrapper, clock, entry, settings, path):
                     "troops are still home", path=path)
             return False
         fired_at = clock.server_now_ms()
+        # Until the command has been read back this is all there is to go on:
+        # enough to plan the cancel, and to look the command up again for it.
+        send_low = fired_at - 1000
+        send_high = fired_at + int(clock.rtt * 1000) + 1000
         ok, msg = attack_scheduler.fire_command(wrapper, vid, confirm,
                                                 expect="support")
         if not ok:
@@ -749,20 +753,14 @@ def _send(wrapper, clock, entry, settings, path):
                 msg, " (the command it made: %s)" % done if stray else ""),
                 path=path)
             return False
-        command_id, arrival_ms, cancel_url = csnipe._locate_outgoing(
+        command_id, arrival_ms, cancel_url = csnipe.locate_sent(
             wrapper, clock, vid, tx, ty, fired_at + duration * 1000,
             known=csnipe.recorded_ids())
         if arrival_ms is not None:
             send_low = send_high = arrival_ms - duration * 1000
-        else:
-            send_low = fired_at - 1000
-            send_high = fired_at + int(clock.rtt * 1000) + 1000
         if not cancel_url:
-            _finish(did, "failed", "sent, but no cancel link was found - the "
-                    "troops will arrive as support in %s|%s and stay there "
-                    "until you recall them" % (tx, ty), path=path,
-                    target={"id": tvid, "x": tx, "y": ty})
-            return False
+            _event(did, "could not find the command yet - looking again for the "
+                   "cancel", path=path)
         cancel_at, _, k = csnipe._plan_cancel(send_low, send_high, return_ms)
         _patch(did, path=path, status="out", send_ms=int(send_low),
                outgoing_id=command_id, cancel_url=cancel_url,
@@ -824,8 +822,18 @@ def _cancel(wrapper, clock, entry, path):
                "not be read", path=path)
     target = entry.get("target") or {}
     send = int(entry.get("send_ms") or 0)
+
+    def find():
+        if target.get("x") is None:
+            return None, None
+        cid, _, url = csnipe._locate_outgoing(
+            wrapper, clock, entry["village_id"], target["x"], target["y"],
+            send + int(entry.get("travel_seconds") or 0) * 1000,
+            known=csnipe.recorded_ids())
+        return cid, url
+
     cancelled = csnipe.recall(wrapper, entry["village_id"], entry.get("outgoing_id"),
-                              entry.get("cancel_url"), tries=1)
+                              entry.get("cancel_url"), tries=1, find=find)
     if not cancelled:
         return _cancel_failed(entry, path)
     back = send + 2000 * max(0, int(cancelled) // 1000 - send // 1000)

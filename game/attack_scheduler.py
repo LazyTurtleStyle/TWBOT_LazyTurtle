@@ -853,11 +853,13 @@ def _read_back(wrapper, clock, command, arrival, lead_ms):
     try:
         from game import csnipe
         aim_ms = int(round(arrival * 1000))
-        cid, landed_ms, cancel_url = csnipe._locate_outgoing(
+        cid, landed_ms, cancel_url = csnipe.locate_sent(
             wrapper, clock, command.get("origin_id"), command.get("target_x"),
             command.get("target_y"), aim_ms, known=csnipe.recorded_ids(),
             before=getattr(clock, "walking_before", None),
-            first=bool(command.get("waves")))
+            first=bool(command.get("waves")),
+            # A guard's verdict is worth asking again for, a sample is not.
+            tries=3 if command.get("guard") else 1)
         command["outgoing_id"] = cid
     except Exception as exc:  # reading back is a bonus, never a failure
         logger.debug("read-back failed: %s", exc)

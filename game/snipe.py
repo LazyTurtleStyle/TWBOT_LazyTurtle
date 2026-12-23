@@ -479,7 +479,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
                        path=path)
 
     # Read the outgoing command back for the achieved arrival millisecond.
-    command_id, arrival_ms, cancel_url = csnipe._locate_outgoing(
+    command_id, arrival_ms, cancel_url = csnipe.locate_sent(
         wrapper, clock, village_id, snipe.get("target_x"),
         snipe.get("target_y"), land_ms, known=csnipe.recorded_ids())
     if arrival_ms is not None:

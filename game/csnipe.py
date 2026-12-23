@@ -429,7 +429,24 @@ def _refresh_cookies(wrapper):
         wrapper.web.cookies.update(session["cookies"])
 
 
-def recall(wrapper, village_id, command_id, cancel_url, tries=3, pause=1.0):
+def locate_sent(wrapper, clock, village_id, target_x, target_y,
+                expected_arrival_ms, tries=3, pause=1.0, **which):
+    """_locate_outgoing for a command that was certainly sent: a lost request
+    is no reason to give it up, so it is looked for a few times."""
+    best = (None, None, None)
+    for attempt in range(tries):
+        if attempt:
+            time.sleep(pause)
+        found = _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
+                                 expected_arrival_ms, **which)
+        if found[0]:
+            best = found
+        if found[2]:
+            break
+    return best
+
+
+def recall(wrapper, village_id, command_id, cancel_url, tries=3, pause=1.0, find=None):
     """Cancel one of our commands and make sure the game did it.
 
     A cancel request answers with a page whatever happens, also with a captcha
@@ -437,15 +454,18 @@ def recall(wrapper, village_id, command_id, cancel_url, tries=3, pause=1.0):
     page does: as long as it still offers to cancel, it is still walking -
     unless the game has by then answered two cancels the normal way, with a
     fresh link the second time; then the page is what is misleading.
-    Returns the server ms of the cancel, or None when it did not get through."""
-    info_url = ("game.php?village=%s&screen=info_command&id=%s&type=own"
-                % (village_id, command_id)) if command_id else None
+    Returns the server ms of the cancel, or None when it did not get through.
+    `find()` -> (command_id, cancel_url) looks up a command not located yet."""
     answered = None
     attempt = 0
     while attempt < tries:
         if attempt and not answered:
             time.sleep(pause)
         attempt += 1
+        if not command_id and not cancel_url and find:
+            command_id, cancel_url = find()
+        info_url = ("game.php?village=%s&screen=info_command&id=%s&type=own"
+                    % (village_id, command_id)) if command_id else None
         if not cancel_url and info_url:
             page = wrapper.get_url(info_url)
             cancel_url = _extract_cancel_url(page.text) if _is_game_page(page) else None
@@ -843,7 +863,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         # Measure the true send moment: the outgoing command's millisecond arrival
         # minus the (whole-second) server travel duration. Falls back to the aimed
         # moment when the page cannot be read.
-        command_id, arrival_out_ms, cancel_url = _locate_outgoing(
+        command_id, arrival_out_ms, cancel_url = locate_sent(
             wrapper, clock, village_id, snipe.get("target_x"),
             snipe.get("target_y"), send_target + duration * 1000,
             known=recorded_ids() | attempts)
@@ -866,15 +886,11 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
                    "bounding the send -%d/+%dms around the aim (late-safe)"
                    % (UNMEASURED_SEND_EARLY_MS, int(clock.rtt * 1000)), path=path)
         if not cancel_url:
-            # Where an uncancellable command leaves the troops depends on what
-            # kind it is, and that is the difference between "they are late"
-            # and "go and fetch them".
-            return _finish(sid, "failed", "no cancel link found on the outgoing "
-                           "command - the troops %s" % (
-                               "will land as support in the target village and "
-                               "stay there until you recall them" if support else
-                               "will hit the target and return on their own"),
-                           path=path, outgoing_id=command_id)
+            # It is out there all the same. The cancel is minutes away, so it
+            # is looked for again by then instead of being given up here.
+            _event(sid, "could not find the outgoing command yet - looking again "
+                   "before the cancel", path=path)
+            break
 
         if not window_ms:
             break
@@ -963,6 +979,18 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             if fresh:
                 cancel_url = fresh
 
+    def find():
+        cid, _, url = _locate_outgoing(
+            wrapper, clock, village_id, snipe.get("target_x"), snipe.get("target_y"),
+            send_target + duration * 1000, known=recorded_ids() | attempts)
+        return cid, url
+
+    if not cancel_url and not disarmed:
+        while not cancel_url and clock.server_now_ms() < cancel_at - 4000:
+            command_id, cancel_url = find()
+            if not cancel_url:
+                time.sleep(2)
+
     # Fire the cancel with NO latency lead: the margin is already inside
     # cancel_at, and server processing lands one-way-latency further into the
     # window - never before it opens (before = the return rolls 2s early =
@@ -971,7 +999,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         _event(sid, "cancel fires at .%03d (%dms into the return window)"
                % (cancel_at % 1000, margin_ms), path=path)
     clock.sleep_until(cancel_at, lead=False)
-    cancel_actual = recall(wrapper, village_id, command_id, cancel_url, tries=2, pause=0.5)
+    cancel_actual = recall(wrapper, village_id, command_id, cancel_url, tries=2,
+                           pause=0.5, find=find)
     if not cancel_actual:
         # Late is harmless here and not coming home is not, so keep at it for
         # as long as the game allows a cancel.
@@ -982,7 +1011,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             _describe(snipe), time.strftime("%H:%M:%S", time.localtime(until / 1000.0))))
         while not cancel_actual and clock.server_now_ms() < until:
             time.sleep(3)
-            cancel_actual = recall(wrapper, village_id, command_id, cancel_url, tries=1)
+            cancel_actual = recall(wrapper, village_id, command_id, cancel_url,
+                                   tries=1, find=find)
     if not cancel_actual:
         where = ("arrive as support and stay there until you recall them by hand"
                  if support else "hit the target and return on their own")
