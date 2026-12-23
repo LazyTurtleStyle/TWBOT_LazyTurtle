@@ -158,6 +158,9 @@ class TWB:
     # Set by get_overview when the overview comes back as a login page; the run
     # loop skips the cycle instead of treating every village as unavailable.
     session_logged_out = False
+    # Set by get_overview when the overview did not load at all. That says
+    # nothing about the session or the villages: the cycle is skipped, no more.
+    overview_failed = False
     # One-shot: compare the host clock to the game server's time once per startup
     # and warn if they diverge (forced-peace windows + scheduled attacks are timed
     # against the host clock, so a skew silently offsets them).
@@ -362,6 +365,9 @@ class TWB:
         Gets the overview page to automatically detect world options and owned villages
         """
         overview_page = OverviewPage(self.wrapper)
+        self.overview_failed = overview_page.result_get is None
+        if self.overview_failed:
+            return overview_page, config
         logged_in = bool(Extractor.game_state(overview_page.result_get))
         if not logged_in:
             # The session/cookie expired: the overview is a login page with no
@@ -369,6 +375,9 @@ class TWB:
             # a freshly dropped cookie automatically), then re-fetch once.
             if self.wrapper.reauth():
                 overview_page = OverviewPage(self.wrapper)
+                self.overview_failed = overview_page.result_get is None
+                if self.overview_failed:
+                    return overview_page, config
                 logged_in = bool(Extractor.game_state(overview_page.result_get))
 
         was_logged_out = self.session_logged_out
@@ -1519,10 +1528,11 @@ class TWB:
             else:
                 config = self.config()
                 overview_page, config = self.get_overview(config)
-                if self.session_logged_out:
+                if self.overview_failed or self.session_logged_out:
                     # Logged out: don't run villages on a dead session. Wait a
                     # normal cycle and retry (a refreshed cookie auto-recovers via
-                    # reauth() in get_overview).
+                    # reauth() in get_overview). An overview that did not load
+                    # waits the same way, without saying anything of the session.
                     sleep = (
                         config["bot"]["active_delay"]
                         if self.is_active_hours(config=config)
@@ -1531,8 +1541,10 @@ class TWB:
                     sleep += random.randint(20, 120)
                     dt_next = datetime.datetime.now() + datetime.timedelta(0, sleep)
                     print(
-                        "Session logged out - waiting %.1f min before retrying "
-                        "(next run at: %s)" % (sleep / 60, dt_next.time())
+                        "%s - waiting %.1f min before retrying "
+                        "(next run at: %s)" % (
+                            "Overview could not be loaded" if self.overview_failed
+                            else "Session logged out", sleep / 60, dt_next.time())
                     )
                     time.sleep(sleep)
                     continue
@@ -1692,38 +1704,46 @@ class TWB:
 
                     village.troop_reserve = self.troop_reserve.get(
                         str(village.village_id), {})
-                    reason = self.light_handle(
-                        village, config, light_pass, production, snapshots, due)
-                    if reason is None:
-                        refreshed += light_pass == "refresh"
-                        village_number += 1
-                        continue
-                    if reason not in lightpass.NOT_WORK:
-                        opened_for_work = True
-                    # The recruiter counts troops standing in other villages
-                    # from this cache, and a full cycle takes far longer than
-                    # its refresh window - so top it up here rather than once
-                    # per cycle. Costs nothing while the reading is still fresh.
-                    self.update_troop_movements()
-                    # Same reason: a template edited in-game should reach the
-                    # dashboard within minutes, not at the next cycle start.
-                    self.update_troop_templates()
-                    village.run(config=config)
-                    # Each village is minutes of work; stamp as we go so the
-                    # watchdog sees progress instead of one silent gap.
-                    self.heartbeat()
+                    try:
+                        reason = self.light_handle(
+                            village, config, light_pass, production, snapshots, due)
+                        if reason is None:
+                            refreshed += light_pass == "refresh"
+                            village_number += 1
+                            continue
+                        if reason not in lightpass.NOT_WORK:
+                            opened_for_work = True
+                        # The recruiter counts troops standing in other villages
+                        # from this cache, and a full cycle takes far longer than
+                        # its refresh window - so top it up here rather than once
+                        # per cycle. Costs nothing while the reading is still fresh.
+                        self.update_troop_movements()
+                        # Same reason: a template edited in-game should reach the
+                        # dashboard within minutes, not at the next cycle start.
+                        self.update_troop_templates()
+                        village.run(config=config)
+                        # Each village is minutes of work; stamp as we go so the
+                        # watchdog sees progress instead of one silent gap.
+                        self.heartbeat()
 
-                    if (
-                            village.get_config(
-                                section="units", parameter="manage_defence", default=False
+                        if (
+                                village.get_config(
+                                    section="units", parameter="manage_defence", default=False
+                                )
+                                and village.def_man
+                        ):
+                            defense_states[village.village_id] = (
+                                village.def_man.under_attack
+                                if village.def_man.allow_support_recv
+                                else False
                             )
-                            and village.def_man
-                    ):
-                        defense_states[village.village_id] = (
-                            village.def_man.under_attack
-                            if village.def_man.allow_support_recv
-                            else False
-                        )
+                    except Exception as exc:
+                        # One village that cannot be read or trips over
+                        # something must not cost the others their turn. It is
+                        # tried again next cycle, and keeps its number.
+                        logging.getLogger("twb").exception(
+                            "Village %s failed this cycle: %s",
+                            village.village_id, str(exc) or type(exc).__name__)
                     village_number += 1
 
                 if len(defense_states) and config["farms"]["farm"]:
@@ -1801,13 +1821,22 @@ class TWB:
         self.run()
 
 
+# How many crashes in a row end the bot, the pause before each new try, and how
+# long a run has to last to count as healthy - which starts the count over.
+CRASH_LIMIT = 3
+CRASH_RETRY_SECONDS = 60
+HEALTHY_RUN_SECONDS = 3600
+
+
 def main():
     """
     Python main entry function
     """
     check_update()
-    for _ in range(3):
+    crashes = 0
+    while crashes < CRASH_LIMIT:
         t = TWB()
+        started = time.monotonic()
         try:
             t.start()
         except Exception as e:
@@ -1823,6 +1852,11 @@ def main():
             # as well as stderr, so the crash survives the tmux pane / restart.
             logging.getLogger("twb").exception("I crashed :( %s", str(e))
             traceback.print_exc()
+        if time.monotonic() - started >= HEALTHY_RUN_SECONDS:
+            crashes = 0
+        crashes += 1
+        if crashes < CRASH_LIMIT:
+            time.sleep(CRASH_RETRY_SECONDS)
 
     Notification.send("TWB has crashed 3 times, exiting", category="crash")
 

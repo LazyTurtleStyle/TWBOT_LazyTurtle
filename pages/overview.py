@@ -213,13 +213,18 @@ class OverviewPage:
         """
         self.wrapper: WebWrapper = wrapper
         self.world_settings: WorldSettings = WorldSettings()
-        self.result_get: Response = self._get_overview_villages_data()
-        self.soup = BeautifulSoup(self.result_get.text, "html.parser")
+        # None when the page did not load at all (network error).
+        self.result_get: Optional[Response] = self._get_overview_villages_data()
+        self.soup = BeautifulSoup(self._text(), "html.parser")
         self.header_info = self.soup.find("table", id="header_info")
         self.production_table = self.soup.find("table", id="production_table") or self.soup.find("table", id="combined_table")
         self.villages_data: Dict[str, Village] = {}
         self.parse_production_table()
         self.parse_header_info()
+
+    def _text(self) -> str:
+        """The page's html, empty when it did not load."""
+        return getattr(self.result_get, "text", "") or ""
 
     def _get_overview_villages_data(self):
         """Get the overview villages data using the wrapper object.
@@ -320,7 +325,7 @@ class OverviewPage:
 
     def parse_header_info(self) -> None:
         """Parse header information to get world options."""
-        text = self.result_get.text
+        text = self._text()
 
         self.world_settings.flags = "screen=flags" in text
         self.world_settings.knight = "screen=statue" in text
