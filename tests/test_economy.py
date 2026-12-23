@@ -262,3 +262,46 @@ def test_the_overview_says_which_villages_are_missing(monkeypatch, tmp_path):
     monkeypatch.setattr(ownership, "missing", set())
     make_bot(monkeypatch, tmp_path, Pages([overview(row("1"))])).run()
     assert ownership.missing == {"2"} and ownership.present({"1": 1, "2": 2}) == {"1": 1}
+
+
+# -- round amounts ---------------------------------------------------------------------
+
+@pytest.mark.parametrize("need, stock, storage, most, offered", [
+    (1350, 9000, 20000, 4000, 1000),      # not 1350 for 1350
+    (1600, 9000, 20000, 4000, 2000),
+    (9999, 9000, 20000, 4000, 4000),
+    (2700, 9000, 20000, 2500, 2000),      # never past the maximum
+    (2700, 8600, 20000, 4000, 3000),
+    (300, 9000, 20000, 4000, 1000),       # a merchant is not sent out for 300
+    (300, 4000, 8000, 4000, 500),         # a small village may offer half a load
+    (700, 4000, 8000, 4000, 500),
+    (800, 4000, 8000, 4000, 1000),
+    (1350, 4000, 8000, 4000, 1000),
+])
+def test_offers_are_whole_merchant_loads(daytime, monkeypatch, need, stock, storage, most, offered):
+    rm = manager(Wrapper(default=state()), wood=stock, storage=storage)
+    rm.max_trade_amount = most
+    rm.request("building", "iron", need)
+    placed = []
+    monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
+    rm.manage_market()
+    assert placed == [("wood", offered, "iron", offered)]
+
+
+def test_an_offer_is_rounded_down_to_what_the_village_has(daytime, monkeypatch):
+    rm = manager(Wrapper(default=state()), wood=2600, storage=6000)
+    rm.request("building", "iron", 2800)
+    placed = []
+    monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
+    rm.manage_market()
+    assert placed == [("wood", 2000, "iron", 2000)]
+
+
+def test_rounding_can_be_switched_off(daytime, monkeypatch):
+    rm = manager(Wrapper(default=state()), wood=9000)
+    rm.trade_round_to_1000 = False
+    rm.request("building", "iron", 1350)
+    placed = []
+    monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
+    rm.manage_market()
+    assert placed == [("wood", 1350, "iron", 1350)]

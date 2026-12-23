@@ -15,6 +15,10 @@ from core.filemanager import FileManager
 MARKET_OFFER_LEDGER = "cache/market_offers.json"
 
 
+# A village with a warehouse smaller than this may offer 500 instead of 1000.
+SMALL_VILLAGE_STORAGE = 10000
+
+
 def _load_bot_offers():
     """The bot's own market offers, keyed by offer id."""
     return FileManager.load_json_file(MARKET_OFFER_LEDGER) or {}
@@ -123,7 +127,7 @@ class ResourceManager:
     # default matches the old trade_max_per_hour default of one trade per hour.
     trade_cooldown = 3600
     trade_max_duration = 2
-    trade_round_to_1000 = False
+    trade_round_to_1000 = True
     wrapper = None
     village_id = None
     do_premium_trade = False
@@ -447,15 +451,23 @@ class ResourceManager:
         }
         _save_bot_offers(ledger)
 
-    def round_to_merchant_capacity(self, amount):
+    def round_to_merchant_capacity(self, amount, most=None):
         """
-        Rounds a trade amount to the nearest multiple of 1000 (a merchant's
-        carrying capacity). Other players mostly ignore offers that aren't
-        round thousands since they leave a merchant trip half-empty.
+        Rounds a trade amount to whole merchant loads of 1000, at most `most`.
+        Other players mostly ignore offers that aren't round thousands since
+        they leave a merchant trip half-empty. Only a small village, which has
+        little to offer yet, may ask for half a load. Returns 0 when nothing
+        that size fits.
         """
         step = 1000
-        rounded = int(round(amount / step)) * step
-        return max(step, rounded)
+        half = step // 2
+        small = 0 < self.storage < SMALL_VILLAGE_STORAGE
+        if small and (amount < step * 0.75 or most is not None and half <= most < step):
+            return half if most is None or most >= half else 0
+        rounded = max(step, int(round(amount / step)) * step)
+        if most is not None:
+            rounded = min(rounded, int(most) // step * step)
+        return rounded
 
     def drop_existing_trades(self):
         """
@@ -593,8 +605,15 @@ class ResourceManager:
                     how_many = self.max_trade_amount
                 biased = int(how_many * self.trade_bias)
                 if self.trade_round_to_1000:
-                    how_many = self.round_to_merchant_capacity(how_many)
-                    biased = self.round_to_merchant_capacity(biased)
+                    have = self.actual[plenty]
+                    how_many = self.round_to_merchant_capacity(
+                        how_many, min(self.max_trade_amount,
+                                      have / max(1.0, float(self.trade_bias or 1))))
+                    biased = self.round_to_merchant_capacity(
+                        how_many * self.trade_bias, have)
+                    if not how_many or not biased:
+                        self.logger.debug("Cannot trade a whole merchant load yet")
+                        return
                 if self.actual[plenty] < biased:
                     self.logger.debug("Cannot trade because insufficient resources")
                     return

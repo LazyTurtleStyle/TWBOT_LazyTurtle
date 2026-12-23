@@ -228,7 +228,7 @@
     "auto_remove": true,
     "trade_multiplier": true,
     "trade_multiplier_value": 1.0,
-    "trade_round_to_1000": false,
+    "trade_round_to_1000": true,
     "trade_for_premium": false
   },
   "premium": {

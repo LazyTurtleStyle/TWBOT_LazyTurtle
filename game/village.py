@@ -1107,7 +1107,7 @@ class Village:
                 section="market", parameter="max_trade_duration", default=1
             )
             self.resman.trade_round_to_1000 = self.get_config(
-                section="market", parameter="trade_round_to_1000", default=False
+                section="market", parameter="trade_round_to_1000", default=True
             )
             if self.get_config(
                     section="market", parameter="trade_multiplier", default=False
