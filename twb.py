@@ -205,8 +205,28 @@ class TWB:
             # Neutral connectivity probe; intentionally not the upstream repo.
             requests.get("https://www.google.com", timeout=(10, 60))
             return True
-        except requests.Timeout:
+        except requests.RequestException:
+            # Not only a timeout: a DNS failure or a refused connection is just
+            # as offline, and must not take the bot down.
             return False
+
+    def wait_while_offline(self, config):
+        """Sleep one delay before the connection is checked again."""
+        print("Internet seems to be down, waiting till its back online...")
+        sleep = 0
+        if self.is_active_hours(config=config):
+            sleep = config["bot"]["active_delay"]
+        else:
+            if config["bot"]["inactive_still_active"]:
+                sleep = config["bot"]["inactive_delay"]
+
+        sleep += random.randint(20, 120)
+        dtn = datetime.datetime.now()
+        dt_next = dtn + datetime.timedelta(0, sleep)
+        print(
+            "Dead for %.2f minutes (next run at: %s)" % (sleep / 60, dt_next.time())
+        )
+        time.sleep(sleep)
 
     def manual_config(self):
         """
@@ -1372,23 +1392,9 @@ class TWB:
         # Only announce a start that is actually happening - a refused duplicate
         # start should not push a "starting up" notification.
         Notification.send("TWB is starting up", category="startup")
-        if not self.internet_online():
-            print("Internet seems to be down, waiting till its back online...")
-            sleep = 0
-            if self.is_active_hours(config=config):
-                sleep = config["bot"]["active_delay"]
-            else:
-                if config["bot"]["inactive_still_active"]:
-                    sleep = config["bot"]["inactive_delay"]
-
-            sleep += random.randint(20, 120)
-            dtn = datetime.datetime.now()
-            dt_next = dtn + datetime.timedelta(0, sleep)
-            print(
-                "Dead for %.2f minutes (next run at: %s)" % (sleep / 60, dt_next.time())
-            )
-            time.sleep(sleep)
-            return False
+        # Wait here rather than return: main() would count that as a crash.
+        while not self.internet_online():
+            self.wait_while_offline(config)
 
         self.wrapper = WebWrapper(
             config["server"]["endpoint"],
@@ -1509,21 +1515,7 @@ class TWB:
                 config = self.config()
                 continue
             if not self.internet_online():
-                print("Internet seems to be down, waiting till its back online...")
-                sleep = 0
-                if self.is_active_hours(config=config):
-                    sleep = config["bot"]["active_delay"]
-                else:
-                    if config["bot"]["inactive_still_active"]:
-                        sleep = config["bot"]["inactive_delay"]
-
-                sleep += random.randint(20, 120)
-                dtn = datetime.datetime.now()
-                dt_next = dtn + datetime.timedelta(0, sleep)
-                print(
-                    "Dead for %.2f minutes (next run at: %s)" % (sleep / 60, dt_next.time())
-                )
-                time.sleep(sleep)
+                self.wait_while_offline(config)
             else:
                 config = self.config()
                 overview_page, config = self.get_overview(config)
