@@ -3,6 +3,7 @@ import json
 
 import twb
 from core.filemanager import FileManager
+from game import attack_scheduler
 from game_sim import Game, Wrapper
 
 CONFIG = {"bot": {}, "villages": {"1": {}}, "defence": {"dodge": True}}
@@ -14,6 +15,8 @@ def new_game(monkeypatch, tmp_path, **kwargs):
                                     "cache/villages"])
     (tmp_path / "config.json").write_text(json.dumps(CONFIG))
     game = Game(monkeypatch, **kwargs)
+    monkeypatch.setattr(attack_scheduler, "_reported_at", 0.0)
+    monkeypatch.setattr(attack_scheduler, "_unreported", [])
     game.sent = []
     def send(message, category=None):
         game.sent.append(message)

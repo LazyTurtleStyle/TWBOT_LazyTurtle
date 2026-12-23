@@ -573,6 +573,34 @@ def split_train(units, mode="front", escort=None):
     return waves, None
 
 
+# What prepare_command says when a request did not get through, as opposed to the
+# game refusing the command. Only these are worth asking again.
+NO_RALLY_POINT = "could not open rally point"
+NO_FORM = ("the rally point did not return a send form - "
+           "check the session, not the village")
+NO_CONFIRM = "rally point confirm request failed"
+TRANSIENT_ERRORS = (NO_RALLY_POINT, NO_FORM, NO_CONFIRM,
+                    "could not open the rally point to count troops")
+PREPARE_RETRY_SECONDS = 1.5
+# fire_command's words for a launch that got no answer: it may well have left.
+NO_ANSWER = "launch request failed (no response)"
+
+
+def prepare_again(prepare, until, wrapper=None):
+    """Call prepare() -> (..., error) again while a lost request is what stops
+    it and there is time left before `until` (epoch seconds)."""
+    while True:
+        result = prepare()
+        if result[-1] not in TRANSIENT_ERRORS \
+                or time.time() + PREPARE_RETRY_SECONDS + 1.0 > until:
+            return result
+        logger.info("%s - trying again", result[-1])
+        if wrapper is not None:
+            from game import csnipe
+            csnipe._refresh_cookies(wrapper)
+        time.sleep(PREPARE_RETRY_SECONDS)
+
+
 def launch_wait(arrival, duration, network_lead=NETWORK_LEAD, clock=None, command_id=None):
     """(seconds to wait before firing, which clock it was aimed on).
 
@@ -657,7 +685,7 @@ def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
     if clock is not None:
         clock.observe(pre, t0, time.time())
     if not pre:
-        return None, 0, "could not open rally point"
+        return None, 0, NO_RALLY_POINT
     # Every command is reconciled against what is standing in the village, not
     # only the ones that said "all": a fixed count the village cannot cover
     # would otherwise have the game refuse the command whole.
@@ -678,8 +706,7 @@ def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
         # which callers cannot tell from troops they failed to move.
         form = {name for name, _ in Extractor.attack_form(pre)}
         if not form.intersection(UNIT_KEYS):
-            return None, 0, ("the rally point did not return a send form - "
-                             "check the session, not the village")
+            return None, 0, NO_FORM
         return None, 0, "no troops at home at all"
 
     resolved, short = {}, []
@@ -758,7 +785,7 @@ def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
     confirm_url = f"game.php?village={origin_id}&screen=place&try=confirm"
     conf = wrapper.post_url(url=confirm_url, data=pre_data)
     if not conf:
-        return None, 0, "rally point confirm request failed"
+        return None, 0, NO_CONFIRM
     if '<div class="error_box">' in conf.text:
         # Surface the game's own reason (e.g. newbie/points protection, invalid
         # target, no troops) - callers like the player-farm loop decide from it.
@@ -769,6 +796,9 @@ def prepare_command(wrapper, origin_id, x, y, units, support=False, clock=None,
         return None, 0, "rally point rejected the command%s" % (
             ": %s" % detail if detail else " (bad target or no troops)")
 
+    if not Extractor.attack_form(conf):
+        # A captcha or login page: launching from it would send an empty form.
+        return None, 0, NO_CONFIRM
     duration = Extractor.attack_duration(conf)
     confirm_data = {}
     # The confirm form carries a field for the *other* command type too; strip
@@ -811,7 +841,7 @@ def fire_command(wrapper, origin_id, confirm_data, expect=None):
         data=confirm_data,
     )
     if not result:
-        return False, "launch request failed (no response)"
+        return False, NO_ANSWER
     # get_api_action hands back the decoded JSON when the game sent JSON, and
     # the raw response when it did not - so a dict here is already the answer,
     # and anything else has to be read out of the page. Treating the dict as a
@@ -903,7 +933,7 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
     return results, aimed_on, lead_ms
 
 
-def _read_back(wrapper, clock, command, arrival, lead_ms):
+def _read_back(wrapper, clock, command, arrival, lead_ms, note=None):
     """Where the (first) command really landed: (landed_ms, cancel_url, text).
     Writes its id down, so a later read-back knows it for another command.
     Records the landing for calibration. (None, None, '') when it could not be
@@ -918,7 +948,7 @@ def _read_back(wrapper, clock, command, arrival, lead_ms):
             first=bool(command.get("waves")),
             # A guard's verdict is worth asking again for, a sample is not.
             tries=3 if command.get("guard") else 1)
-        command["outgoing_id"] = cid
+        (command if note is None else note)["outgoing_id"] = cid
     except Exception as exc:  # reading back is a bonus, never a failure
         logger.debug("read-back failed: %s", exc)
         return None, None, ""
@@ -932,6 +962,7 @@ def _read_back(wrapper, clock, command, arrival, lead_ms):
 def _recall(wrapper, command, cancel_url, send_ms):
     """Call a guarded command back; the words for its result."""
     from game import csnipe
+    command["guard_missed"] = True      # as planned, not something to report
     return csnipe.recall_or_keep_trying(
         wrapper, command.get("origin_id"), command.get("outgoing_id"), cancel_url,
         send_ms, "the attack of village %s on %s|%s" % (
@@ -1023,15 +1054,29 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
         target=(command.get("target_x"), command.get("target_y")),
         on_launch=command.get("on_launch"))
     ok, msg = results[0]
-    if not ok:
+    lost = msg == NO_ANSWER
+    if not ok and not (lost and duration > 0 and arrival > 0):
         return ok, msg
-    msg = "%s sent (server travel %ds; %s)" % (
-        "support" if support else "attack", duration, aimed_on)
+    seen = None
+    if lost:
+        # No answer is not the same as not sent: the rally point knows.
+        seen = _read_back(wrapper, clock, dict(command, guard=True), arrival, lead_ms,
+                          note=command)
+        if not command.get("outgoing_id"):
+            from game import csnipe
+            return False, "%s - %s" % (msg, (
+                "it did not leave" if csnipe.list_is_readable(wrapper, command.get("origin_id"))
+                else csnipe.UNCHECKED))
+    msg = "%s sent (server travel %ds; %s)%s" % (
+        "support" if support else "attack", duration, aimed_on,
+        " - the answer got lost, but it left" if lost else "")
+    ok = True
     guard = command.get("guard")
     if readback is None:
         readback = bool(guard) or readback_due(time.time())
     if readback and duration > 0 and arrival > 0:
-        landed_ms, cancel_url, landed = _read_back(wrapper, clock, command, arrival, lead_ms)
+        landed_ms, cancel_url, landed = seen or _read_back(
+            wrapper, clock, command, arrival, lead_ms)
         if landed:
             msg += " - " + landed
         if guard and guard.get("before_ms"):
@@ -1055,11 +1100,12 @@ def prepare_timed(wrapper, command):
     """The rally-point steps of a single timed command, done ahead of its
     launch: (clock, confirm_data, duration, error)."""
     clock = GameClock()
-    confirm_data, duration, err = prepare_command(
+    confirm_data, duration, err = prepare_again(lambda: prepare_command(
         wrapper, command.get("origin_id"), command.get("target_x"),
         command.get("target_y"), command.get("units") or {},
         support=bool(command.get("support")), clock=clock,
-        keep=command.get("keep"), building=command.get("building"))
+        keep=command.get("keep"), building=command.get("building")),
+        float(command.get("send_ts") or 0), wrapper)
     return clock, confirm_data, duration, err
 
 
@@ -1140,16 +1186,18 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
         # is actually standing there, so troops that were out farming when this
         # was scheduled still ride along - and troops that never came back do
         # not make the whole train fail on a count that no longer exists.
-        waves, err = resolve_train_waves(
-            wrapper, origin, command.get("units") or {}, spec, notes)
+        waves, err = prepare_again(lambda: resolve_train_waves(
+            wrapper, origin, command.get("units") or {}, spec, notes),
+            float(command.get("send_ts") or 0) - 3, wrapper)
         if err:
             return False, err
 
     clock = GameClock()
     prepared, failed = [], []
     for index, units in enumerate(waves):
-        confirm_data, duration, err = prepare_command(wrapper, origin, x, y, units,
-                                                      clock=clock)
+        confirm_data, duration, err = prepare_again(
+            lambda: prepare_command(wrapper, origin, x, y, units, clock=clock),
+            float(command.get("send_ts") or 0) - 3 * (len(waves) - index - 1), wrapper)
         if err:
             if index == 0:
                 # The first wave carries the army (front-loaded) or an equal
@@ -1165,12 +1213,28 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
         wrapper, clock, origin, arrival, duration, [p[1] for p in prepared],
         network_lead, command.get("id"), "attack", target=(x, y),
         on_launch=command.get("on_launch"))
-    sent, errors = [], list(failed)
+    sent, errors, unsure = [], list(failed), []
     for (index, _cd, _duration), (ok, msg) in zip(prepared, results):
         if ok:
             sent.append(index + 1)
+        elif msg == NO_ANSWER:
+            unsure.append(index + 1)
         else:
             errors.append("wave %d: %s" % (index + 1, msg))
+    if unsure:
+        # Count what is really walking there now.
+        from game import csnipe
+        before = getattr(clock, "walking_before", None)
+        now = csnipe.outgoing_ids(
+            wrapper.get_url("game.php?village=%s&screen=overview" % origin), x, y)
+        left = len(now - before) - len(sent) if now is not None and before is not None else 0
+        for index in unsure:
+            if left > 0:
+                sent.append(index)
+                left -= 1
+            else:
+                errors.append("wave %d: %s" % (index, NO_ANSWER))
+        sent.sort()
 
     if not sent:
         return False, "no wave left the village (%s)" % ("; ".join(errors) or "unknown")
@@ -1244,4 +1308,30 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
         )
         if ok:
             sent += 1
+        elif not c.get("guard_missed"):
+            report_failure(c, msg)
     return sent
+
+
+# Failed commands not said yet, and when the last message about any went out.
+_unreported = []
+_reported_at = 0.0
+FAILURE_ALERT_SECONDS = 300
+
+
+def report_failure(command, why):
+    _unreported.append("%s: %s" % (describe(command), why))
+    flush_failures()
+
+
+def flush_failures():
+    """Say which commands failed: the first at once, more within five minutes
+    together, so a whole batch going wrong is not a message each."""
+    global _reported_at
+    if not _unreported or 0 <= time.time() - _reported_at < FAILURE_ALERT_SECONDS:
+        return
+    _reported_at = time.time()
+    lines, more = _unreported[:5], len(_unreported) - 5
+    del _unreported[:]
+    Notification.alert("TWB: not sent - " + "; ".join(lines)
+                       + (" - and %d more" % more if more > 0 else ""))

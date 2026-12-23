@@ -1055,6 +1055,7 @@ class TWB:
                 if now - last_prune > 3600:
                     attack_scheduler.prune()
                     last_prune = now
+                attack_scheduler.flush_failures()
                 next_send = attack_scheduler.next_send_ts(lead=prestage)
                 if next_send is None:
                     time.sleep(2)

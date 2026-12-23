@@ -437,6 +437,16 @@ def outgoing_ids(res, target_x, target_y):
         res.text, "(%s|%s)" % (target_x, target_y))}
 
 
+def list_is_readable(wrapper, village_id):
+    """After a launch that was looked for in vain: whether the list it should be
+    on can be read at all. Only then does "not there" mean it never left."""
+    return _is_game_page(wrapper.get_url(
+        "game.php?village=%s&screen=overview" % village_id))
+
+
+UNCHECKED = "it may have left, the rally point could not be read - look at it"
+
+
 def recorded_ids():
     """Ids the bot wrote down for commands it sent earlier, in any module."""
     ids = set()
@@ -741,8 +751,15 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
     support = bool(snipe.get("support"))
 
     clock = _Clock()
-    if clock.sync(wrapper, "game.php?village=%s&screen=overview" % village_id) is None \
-            or clock.offset_ms is None:
+    give_up = return_ms / 1000.0 - 60       # later than this there is no point
+    while clock.offset_ms is None:
+        clock.sync(wrapper, "game.php?village=%s&screen=overview" % village_id)
+        if clock.offset_ms is not None or time.time() + 3 > give_up \
+                or (_get(sid, path) or {}).get("disarm_requested"):
+            break
+        _refresh_cookies(wrapper)
+        time.sleep(attack_scheduler.PREPARE_RETRY_SECONDS)
+    if clock.offset_ms is None:
         return _finish(sid, "failed", "could not sync the server clock "
                        "(session dead?)", path=path)
     _event(sid, "clock synced (offset %+dms, rtt %dms)"
@@ -814,9 +831,10 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         # Prepare the outgoing command (rally point open + confirm). The
         # server's travel duration from the confirm page is authoritative;
         # every attempt needs a fresh confirm token.
-        confirm_data, duration, err = attack_scheduler.prepare_command(
-            wrapper, village_id, snipe.get("target_x"), snipe.get("target_y"),
-            snipe.get("units") or {}, support=support)
+        confirm_data, duration, err = attack_scheduler.prepare_again(
+            lambda: attack_scheduler.prepare_command(
+                wrapper, village_id, snipe.get("target_x"), snipe.get("target_y"),
+                snipe.get("units") or {}, support=support), give_up, wrapper)
         if err:
             return _finish(sid, "failed", err, path=path)
 
@@ -884,7 +902,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         ok, msg = attack_scheduler.fire_command(
             wrapper, village_id, confirm_data,
             expect="support" if support else "attack")
-        if not ok:
+        lost = msg == attack_scheduler.NO_ANSWER
+        if not ok and not lost:
             # The game may have made a command anyway (a launch can be refused
             # for being the wrong kind only because it exists), and a failed
             # snipe must never leave the village's defence walking to a barb.
@@ -908,6 +927,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             wrapper, clock, village_id, snipe.get("target_x"),
             snipe.get("target_y"), send_target + duration * 1000,
             known=recorded_ids() | attempts)
+        if lost and not command_id and list_is_readable(wrapper, village_id):
+            return _finish(sid, "failed", msg + " - the troops did not leave", path=path)
         if command_id:
             attempts.add(command_id)
         if arrival_out_ms is not None:

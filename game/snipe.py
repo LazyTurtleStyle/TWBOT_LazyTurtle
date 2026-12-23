@@ -382,9 +382,17 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     # The units page carries both the live troop counts and the game state for
     # the clock sync, so one request covers both.
     clock = csnipe._Clock()
-    _drop_idle_connections(wrapper)
-    res = clock.sync(wrapper, "game.php?village=%s&screen=place&mode=units"
-                              "&display=units" % village_id)
+    give_up = land_ms / 1000.0 - int(snipe.get("travel_seconds") or 0) - 10
+    if snipe.get("send_est_ts"):
+        give_up = float(snipe["send_est_ts"]) - 10
+    while True:
+        _drop_idle_connections(wrapper)
+        res = clock.sync(wrapper, "game.php?village=%s&screen=place&mode=units"
+                                  "&display=units" % village_id)
+        if csnipe._is_game_page(res) or time.time() + 3 > give_up:
+            break
+        csnipe._refresh_cookies(wrapper)
+        time.sleep(attack_scheduler.PREPARE_RETRY_SECONDS)
     if res is None or clock.offset_ms is None:
         return _finish(sid, "failed", "could not sync the server clock "
                        "(session dead?)", path=path)
@@ -413,9 +421,10 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
         _event(sid, "shortfall policy: sending %s (planned %s)"
                % (to_send, planned), path=path)
 
-    confirm_data, duration, err = attack_scheduler.prepare_command(
-        wrapper, village_id, snipe.get("target_x"), snipe.get("target_y"),
-        to_send, support=True)
+    confirm_data, duration, err = attack_scheduler.prepare_again(
+        lambda: attack_scheduler.prepare_command(
+            wrapper, village_id, snipe.get("target_x"), snipe.get("target_y"),
+            to_send, support=True), give_up, wrapper)
     if err:
         return _finish(sid, "failed", err, path=path)
 
@@ -486,7 +495,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     clock.sleep_until(send_at, network_lead + correction / 1000.0)
     ok, msg = attack_scheduler.fire_command(wrapper, village_id, confirm_data,
                                             expect="support")
-    if not ok:
+    lost = msg == attack_scheduler.NO_ANSWER
+    if not ok and not lost:
         # Pass the game's own words through. A generic "launch request failed"
         # is the difference between knowing the token went stale and spending
         # an evening guessing.
@@ -497,6 +507,12 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     command_id, arrival_ms, cancel_url = csnipe.locate_sent(
         wrapper, clock, village_id, snipe.get("target_x"),
         snipe.get("target_y"), land_ms, known=csnipe.recorded_ids())
+    if lost and not command_id:
+        if csnipe.list_is_readable(wrapper, village_id):
+            return _finish(sid, "failed", "support did NOT leave: %s" % msg, path=path)
+        Notification.alert("TWB: a snipe got no answer (%s): %s." % (
+            route_text(snipe), csnipe.UNCHECKED))
+        return _finish(sid, "failed", "%s - %s" % (msg, csnipe.UNCHECKED), path=path)
     if arrival_ms is not None:
         delta = arrival_ms - land_ms
         try:
