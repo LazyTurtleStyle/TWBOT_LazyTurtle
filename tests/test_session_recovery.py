@@ -1,5 +1,5 @@
 """A server that cannot be reached says nothing about the session: it is tried
-again at startup (bug 4)."""
+again at startup (bug 4) and not overwritten by a failed re-login (bug 5)."""
 import json
 
 import pytest
@@ -106,3 +106,41 @@ def test_a_paste_during_a_hiccup_is_tried_again(monkeypatch, tmp_path):
     world.on_sleep = {2: lambda: world.paste("good")}
     assert world.wrapper.start() is True
     assert world.tried == ["old", "good", "good"]
+
+
+# -- re-login ------------------------------------------------------------------
+
+def running(world):
+    """A wrapper halfway a healthy run on the session 'good'."""
+    world.session("good")
+    assert world.wrapper.start() is True
+    jar = world.wrapper.web.cookies
+    jar.clear()
+    jar.set("sid", "good", domain="test.invalid", path="/game")
+    world.wrapper.persist_session()
+    return jar
+
+
+@pytest.mark.parametrize("answer", [page(status=503), page(LOGIN), DOWN])
+def test_a_failed_relogin_keeps_the_good_session(monkeypatch, tmp_path, answer):
+    world = World(monkeypatch, tmp_path, good="good")
+    jar = running(world)
+    before = world.wrapper._last_persisted_cookies
+    world.paste("stale")
+    world.answers = [answer]
+    assert world.wrapper.reauth() is False
+    assert world.wrapper._last_persisted_cookies == before
+    world.wrapper.get_url("game.php?screen=overview")
+    assert world.tried[-2:] == ["stale", "good"]
+    assert world.saved() == "good"
+    assert [(c.name, c.value, c.domain, c.path) for c in jar] == [
+        ("sid", "good", "test.invalid", "/game")]
+
+
+def test_a_relogin_that_works_is_saved(monkeypatch, tmp_path):
+    world = World(monkeypatch, tmp_path, good="good")
+    running(world)
+    world.good = "fresh"
+    world.paste("fresh")
+    assert world.wrapper.reauth() is True
+    assert world.saved() == "fresh"

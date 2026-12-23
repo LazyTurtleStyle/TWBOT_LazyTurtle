@@ -491,6 +491,10 @@ class WebWrapper:
         cookies = self._parse_cookie_string(raw)
         if not cookies:
             return False
+        # Whole cookies, not just name and value: a restored one must keep the
+        # domain and path the server gave it.
+        old_cookies = self.web.cookies.copy()
+        old_persisted = self._last_persisted_cookies
         self.web.cookies.clear()
         self.web.cookies.update(cookies)
         # Don't persist the new cookies until we've confirmed they actually work,
@@ -504,6 +508,11 @@ class WebWrapper:
             self.is_session_owner = True
             self.persist_session()
             return True
+        # The old session may be fine (maintenance, a network error), and the
+        # next request would save whatever is in the jar to session.json.
+        self.web.cookies.clear()
+        self.web.cookies.update(old_cookies)
+        self._last_persisted_cookies = old_persisted
         self.logger.warning("Re-auth from cache/cookies.txt failed (cookie still invalid)")
         return False
 
