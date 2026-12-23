@@ -482,7 +482,7 @@ class WebWrapper:
         response = self.get_url(url)
         return response
 
-    def get_api_data(self, village_id, action, params={}):
+    def get_api_data(self, village_id, action, params=None):
 
         custom = dict(self.headers)
         custom['accept'] = "application/json, text/javascript, */*; q=0.01"
@@ -493,7 +493,7 @@ class WebWrapper:
             'village': village_id,
             'screen': 'api'
         }
-        req.update(params)
+        req.update(params or {})
         payload = f"game.php?{urlencode(req)}"
         url = urljoin(self.endpoint, payload)
         res = self.get_url(url, headers=custom)
@@ -507,7 +507,7 @@ class WebWrapper:
                 return res
         return None
 
-    def post_api_data(self, village_id, action, params={}, data={}):
+    def post_api_data(self, village_id, action, params=None, data=None):
         """
         Simulates an API request
         """
@@ -520,9 +520,12 @@ class WebWrapper:
             'village': village_id,
             'screen': 'api'
         }
-        req.update(params)
+        req.update(params or {})
         payload = f"game.php?{urlencode(req)}"
         url = urljoin(self.endpoint, payload)
+        # A copy: the token belongs to this one call, not to the caller's
+        # dictionary, where the next call would find it and send it again.
+        data = dict(data or {})
         if 'h' not in data:
             data['h'] = self.last_h
         res = self.post_url(url, data=data, headers=custom)
@@ -535,7 +538,7 @@ class WebWrapper:
                 return res
         return None
 
-    def get_api_action(self, village_id, action, params={}, data={}):
+    def get_api_action(self, village_id, action, params=None, data=None):
         """
         Simulates an API action being triggered
         """
@@ -548,9 +551,12 @@ class WebWrapper:
             'village': village_id,
             'screen': 'api'
         }
-        req.update(params)
+        req.update(params or {})
         payload = f"game.php?{urlencode(req)}"
         url = urljoin(self.endpoint, payload)
+        # A copy: the token belongs to this one call, not to the caller's
+        # dictionary, where the next call would find it and send it again.
+        data = dict(data or {})
         if 'h' not in data:
             data['h'] = self.last_h
         res = self.post_url(url, data=data, headers=custom)
