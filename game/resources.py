@@ -135,11 +135,19 @@ class ResourceManager:
         """
         self.wrapper = wrapper
         self.village_id = village_id
+        # Per village: shared, one village's unpaid wishes held back another's
+        # recruiting, and its stock was read for the other's.
+        self.actual = {}
+        self.requested = {}
 
     def update(self, game_state):
         """
         Update the current resources based on the game state
         """
+        if not game_state:
+            # The page did not load: what was known before is better than
+            # nothing, and no reason to end the village's turn.
+            return
         self.actual["wood"] = game_state["village"]["wood"]
         self.actual["stone"] = game_state["village"]["stone"]
         self.actual["iron"] = game_state["village"]["iron"]
@@ -343,6 +351,8 @@ class ResourceManager:
         for x in self.requested:
             types = self.requested[x]
             for obj_type in types:
+                if obj_type == "pop":
+                    continue        # farm space cannot be traded for
                 if (
                         self.requested[x][obj_type] > 0
                         and self.requested[x][obj_type] > needed_amount
@@ -363,7 +373,7 @@ class ResourceManager:
         # of them free. Checking only for zero (as this used to) means a large
         # offer gets posted and refused by the game.
         available = re.search(
-            r'market_merchant_available_count">(\d+)', res.text)
+            r'market_merchant_available_count">(\d+)', self._text(res))
         available = int(available.group(1)) if available else 0
         needed = -(-int(me_amount) // 1000)  # ceil
         if available < needed:
@@ -383,17 +393,27 @@ class ResourceManager:
         }
         post_url = f"game.php?village={self.village_id}&screen=market&mode=own_offer&action=new_offer"
         before = self.own_offer_ids()
-        self.wrapper.post_url(post_url, data=payload)
+        if self.wrapper.post_url(post_url, data=payload) is None:
+            self.logger.warning("The market offer did not go through")
+            return False
         self.last_trade = int(time.time())
         self.remember_own_offer(before)
         return True
 
+    @staticmethod
+    def _text(res):
+        """A page's html, empty when it did not load."""
+        return getattr(res, "text", "") or ""
+
     def own_offer_ids(self):
         """
-        Ids of the offers currently on the market for this village
+        Ids of the offers currently on the market for this village, or None when
+        that could not be read
         """
         url = f"game.php?village={self.village_id}&screen=market&mode=all_own_offer"
         data = self.wrapper.get_url(url)
+        if not Extractor.game_state(data):
+            return None
         return {
             offer
             for offer, village in re.findall(
@@ -412,7 +432,8 @@ class ResourceManager:
         nothing is recorded - the offer then stays untracked and the bot will
         never remove it, which is the safe direction to fail in.
         """
-        new = self.own_offer_ids() - before
+        after = self.own_offer_ids()
+        new = after - before if after is not None and before is not None else set()
         if len(new) != 1:
             self.logger.debug(
                 "Could not pin down the new offer id (%d candidates), leaving it untracked",
@@ -451,6 +472,10 @@ class ResourceManager:
         """
         url = f"game.php?village={self.village_id}&screen=market&mode=all_own_offer"
         data = self.wrapper.get_url(url)
+        if not Extractor.game_state(data):
+            # Not the list, so it says nothing about our offers either: they
+            # would all be forgotten, and never removed again.
+            return
         existing = re.findall(r'data-id="(\d+)".+?data-village="(\d+)"', data.text)
         on_market = {
             offer for offer, village in existing if village == str(self.village_id)
@@ -536,7 +561,7 @@ class ResourceManager:
                 p = re.compile(
                     r"Aankomend:\s.+\"icon header (.+?)\".+?<\/span>(.+) ", re.M
                 )
-                incoming = p.findall(res.text)
+                incoming = p.findall(self._text(res))
                 resource_incoming = {}
                 if incoming:
                     resource_incoming[incoming[0][0].strip()] = int(
@@ -594,9 +619,9 @@ class ResourceManager:
         p = re.compile(
             r"(?:<!-- insert the offer -->\n+)\s+<tr>(.*?)<\/tr>", re.S | re.M
         )
-        cur_off_tds = p.findall(res.text)
+        cur_off_tds = p.findall(self._text(res))
         p = re.compile(r"Aankomend:\s.+\"icon header (.+?)\".+?<\/span>(.+) ", re.M)
-        incoming = p.findall(res.text)
+        incoming = p.findall(self._text(res))
         resource_incoming = {}
         if incoming:
             resource_incoming[incoming[0][0].strip()] = int(
@@ -614,6 +639,11 @@ class ResourceManager:
             f"Found {len(cur_off_tds)} offers on market, willing to sell {willing_to_sell} {sell}"
         )
 
+        # No worse than what we would ask for ourselves, and not much more than is
+        # needed: an offer is taken whole.
+        price = max(1.0, float(self.trade_bias or 1))
+        most = max(int(self.max_trade_amount or 0), how_many)
+        good = []
         for tds in cur_off_tds:
             res_offer = re.findall(
                 r"<span class=\"icon header (.+?)\".+?>(.+?)</td>", tds
@@ -629,27 +659,33 @@ class ResourceManager:
             offer = self.parse_res_offer(res_offer, off_id[0])
             if (
                     offer["offered"] == item
-                    and offer["offer_amount"] >= how_many
+                    and how_many <= offer["offer_amount"] <= most
                     and offer["wanted"] == sell
                     and offer["wanted_amount"] <= willing_to_sell
+                    and offer["wanted_amount"] <= offer["offer_amount"] * price
             ):
-                self.logger.info(
-                    f"Good offer: {offer['offer_amount']} {offer['offered']} for {offer['wanted_amount']} {offer['wanted']}"
-                )
-                # Take the deal!
-                payload = {
-                    "count": 1,
-                    "id": offer["id"],
-                    "h": self.wrapper.last_h,
-                }
-                post_url = f"game.php?village={self.village_id}&screen=market&mode=other_offer&action=accept_multi&start=0&id={offer['id']}&h={self.wrapper.last_h}"
-                # print(f"Would post: {post_url} {payload}")
-                self.wrapper.post_url(post_url, data=payload)
-                self.last_trade = int(time.time())
-                self.actual[offer["wanted"]] = (
-                        self.actual[offer["wanted"]] - offer["wanted_amount"]
-                )
-                return True
+                good.append(offer)
+        if good:
+            offer = min(good, key=lambda o: (o["wanted_amount"] / o["offer_amount"],
+                                             o["offer_amount"]))
+            self.logger.info(
+                f"Good offer: {offer['offer_amount']} {offer['offered']} for {offer['wanted_amount']} {offer['wanted']}"
+            )
+            # Take the deal!
+            payload = {
+                "count": 1,
+                "id": offer["id"],
+                "h": self.wrapper.last_h,
+            }
+            post_url = f"game.php?village={self.village_id}&screen=market&mode=other_offer&action=accept_multi&start=0&id={offer['id']}&h={self.wrapper.last_h}"
+            if self.wrapper.post_url(post_url, data=payload) is None:
+                self.logger.warning("Taking the market offer did not go through")
+                return False
+            self.last_trade = int(time.time())
+            self.actual[offer["wanted"]] = (
+                    self.actual[offer["wanted"]] - offer["wanted_amount"]
+            )
+            return True
 
         # No useful offers found
         return False

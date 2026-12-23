@@ -33,6 +33,7 @@ import traceback
 import coloredlogs
 import requests
 
+from core import ownership
 from core.notification import Notification
 from core.updater import check_update
 from core.filemanager import FileManager
@@ -478,6 +479,7 @@ class TWB:
         # stale state stops surfacing on the dashboard. Not from an overview with
         # a row that could not be read: that village is missing, not lost.
         if overview_page.complete:
+            ownership.update(config["villages"], self.found_villages)
             config = self.prune_lost_villages(config)
 
         # Cache account-wide "op pad" (moving) troops so the dashboard can split

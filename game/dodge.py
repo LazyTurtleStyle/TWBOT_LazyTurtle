@@ -53,6 +53,7 @@ most of them standing in the hit.
 import logging
 import time
 
+from core import ownership
 from core.filemanager import FileManager
 from core.notification import Notification
 from core.server_clock import GameClock
@@ -460,7 +461,7 @@ def _managed():
         if isinstance(loc, list) and len(loc) == 2:
             out[name[:-len(".json")]] = (
                 [int(loc[0]), int(loc[1])], entry.get("troops") or {})
-    return out
+    return ownership.present(out)
 
 
 # -- the runner -------------------------------------------------------------------

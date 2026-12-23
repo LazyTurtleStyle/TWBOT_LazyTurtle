@@ -177,7 +177,7 @@ def test_an_offer_whose_removal_hit_a_captcha_is_not_forgotten(monkeypatch, wrap
     monkeypatch.setattr(resources, "_save_bot_offers", saved.append)
     rm = ResourceManager(wrapper, "1")
     rm.logger, rm.trade_max_duration = logging.getLogger("Resources"), 1
-    offers = '<tr data-id="77" x data-village="1">'
+    offers = 'TribalWars.updateGameData({"player":{"id":1}});<tr data-id="77" x data-village="1">'
     wrapper.answers = [offers, BLOCKED, FINE]
     rm.drop_existing_trades()
     assert wrapper.answers == [] and saved == []

@@ -1122,7 +1122,7 @@ class Village:
             )
 
         res = self.wrapper.get_action(village_id=self.village_id, action="overview")
-        self.game_data = Extractor.game_state(res)
+        self.game_data = Extractor.game_state(res) or self.game_data
         self.resman.update(self.game_data)
         # Premium trading is gated by the account-wide Market toggle (the behaviour
         # switch) AND the per-village toggle (which villages do it). world.

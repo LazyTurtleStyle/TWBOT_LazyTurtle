@@ -43,6 +43,7 @@ import random
 import time
 
 from core.extractors import Extractor
+from core import ownership
 from core.filemanager import FileManager
 from core.notification import Notification
 
@@ -68,6 +69,8 @@ BALANCE_SLACK_PCT = 25
 # Seconds between two transactions of one reading: the exchange answers a
 # transaction that comes too soon after the last with "still processing"
 SALE_GAP_SECONDS = 4
+# How long a purchase is on its way when the exchange does not say.
+DELIVERY_SECONDS = 2 * 3600
 # A sold point may cost this much more than the Koers limit before the quote
 # is refused: the Koers is a buy price (3% tax), and each sale moves the price.
 QUOTE_SLACK = 1.06
@@ -247,6 +250,7 @@ def snapshot(data, now=None):
         "tax": {"buy": tax.get("buy", 0), "sell": tax.get("sell", 0)},
         "constants": data.get("constants") or {},
         "merchants": data.get("merchants"),
+        "duration": int(_num(data.get("duration"), 0)),
     }
 
 
@@ -345,6 +349,7 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
     under that. `notes`, a dict, gets why each resource of each village was not
     sold on the first load."""
     remaining = max(0, conf["max_pp_per_day"] - int(sold_today or 0))
+    allowed = remaining
     consts = snap.get("constants") or {}
     sell_tax = (snap.get("tax") or {}).get("sell", 0)
     buy_tax = (snap.get("tax") or {}).get("buy", 0)
@@ -431,7 +436,8 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
     stock = dict(snap["stock"])
     for (vid, r), amount in sorted(loads.items(), key=lambda kv: -kv[1]):
         cap = snap["capacity"][r]
-        points = int(points_for(stock[r], cap, consts, sell_tax, amount))
+        # Loads are whole merchants, and the last one may pay past the limit.
+        points = min(int(points_for(stock[r], cap, consts, sell_tax, amount)), allowed)
         if points < 1:
             continue
         ask = amount_for_points(stock[r], cap, consts, sell_tax, points, amount)
@@ -445,6 +451,7 @@ def plan_balanced(snap, conf, villages, sold_today=0, margin_pct=20, read_villag
         sales.append({"village": vid, "res": r, "amount": ask, "points": points, "budget": amount,
                       "limit": 10 ** 6 if top == 0 else max(normal, top)})
         stock[r] += ask
+        allowed -= points
         if len(sales) >= MAX_SALES_PER_READ:
             break
     return sales
@@ -569,12 +576,24 @@ def selling_rates(conf, history, now):
     return dict(conf, max_rate=start, stop_rate=stop, usual=usual)
 
 
-def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None):
+def on_the_way(purchases, duration, now):
+    """{resource: amount} bought but not delivered yet: the exchange's merchants
+    need `duration` seconds."""
+    out = {r: 0 for r in RESOURCES}
+    for p in purchases or []:
+        if p.get("ok") and p.get("res") in out and int(p.get("ts") or 0) + duration > now:
+            out[p["res"]] += int(p.get("amount") or 0)
+    return out
+
+
+def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None,
+             coming=None):
     """At most one purchase against this reading: {res, amount, points, koers},
     or None. Only a resource whose Koers is at or above its buy_min_rate and
     buy_vs_median times its usual Koers qualifies, the most extreme first; the
     purchase is capped by the points per read and per day, the points the
-    account holds, the exchange's stock and the reading village's warehouse."""
+    account holds, the exchange's stock and the reading village's warehouse -
+    in which earlier purchases (`coming`) still on their way have their place."""
     if not conf.get("buy") or not village:
         return None
     now = now or snap.get("ts") or time.time()
@@ -597,8 +616,10 @@ def plan_buy(snap, conf, history, village, points_left, bought_today=0, now=None
             continue
         picks.append((k / float(usual.get(res) or k), res))
     storage = int(village.get("storage_max") or 0)
+    walking = on_the_way(coming, snap.get("duration") or DELIVERY_SECONDS, now)
     for _, res in sorted(picks, reverse=True):
-        space = storage * conf["buy_fill_pct"] // 100 - int(village.get(res) or 0)
+        space = storage * conf["buy_fill_pct"] // 100 - int(village.get(res) or 0) \
+            - walking[res]
         stock, cap = snap["stock"][res], snap["capacity"][res]
         amount = min(buy_amount(stock, cap, consts, buy_tax, budget), space, stock)
         points = int(math.ceil(buy_cost(stock, cap, consts, buy_tax, amount))) if amount > 0 else 0
@@ -655,7 +676,8 @@ def buy(wrapper, snap, conf, state, village_id, game_state, now):
     village = dict(gs.get("village") or {})
     pp = (gs.get("player") or {}).get("pp")
     plan = plan_buy(snap, conf, load_history(), village,
-                    int(pp) if pp is not None else None, daily.get(today, 0), now)
+                    int(pp) if pp is not None else None, daily.get(today, 0), now,
+                    coming=state.get("buys"))
     if not plan:
         return None
     points, error = execute_buy(wrapper, village_id, plan, conf["buy_min_rate"].get(plan["res"]))
@@ -787,6 +809,25 @@ def _managed_villages():
     return out
 
 
+def after_sales(villages, sales):
+    """The snapshots without what was sold since each was taken. Pure.
+
+    A village's snapshot is as old as its last turn, and in a long cycle the
+    exchange is read more often than that: the same stock was sold twice."""
+    out = {}
+    for vid, village in (villages or {}).items():
+        since = int(village.get("last_run") or 0)
+        gone = {r: sum(int(s.get("amount") or 0) for s in sales or []
+                       if s.get("ok") and s.get("res") == r and since
+                       and str(s.get("village")) == str(vid)
+                       and int(s.get("ts") or 0) > since) for r in RESOURCES}
+        have = village.get("resources") or {}
+        out[vid] = dict(village, resources=dict(have, **{
+            r: max(0, int(have.get(r, 0) or 0) - gone[r]) for r in RESOURCES
+            if r in have or gone[r]}))
+    return out
+
+
 def sellers(villages, config):
     """The villages that may sell: not one the balancer is boosting.
 
@@ -794,6 +835,7 @@ def sellers(villages, config):
     others; selling its stock on the exchange would undo exactly that. A
     village whose own settings say `premium_sell: false` never sells either.
     """
+    villages = ownership.present(villages)
     own = (config or {}).get("villages") or {}
     villages = {vid: v for vid, v in (villages or {}).items()
                 if (own.get(str(vid)) or {}).get("premium_sell", True) is not False}
@@ -815,7 +857,8 @@ def sell(wrapper, snap, conf, config, state, now):
     margin = int(((config or {}).get("balancer") or {}).get("ratio_margin_pct", 20) or 20)
     conf = selling_rates(conf, load_history(), now)
     notes = {}
-    plan = plan_sales(snap, conf, sellers(_managed_villages(), config), daily.get(today, 0), margin,
+    villages = after_sales(sellers(_managed_villages(), config), state.get("sales"))
+    plan = plan_sales(snap, conf, villages, daily.get(today, 0), margin,
                       read_village=state.get("read_village"), notes=notes)
     if not plan:
         # Say why a cheap enough Koers sold nothing; a price that is simply

@@ -26,6 +26,8 @@ import re
 import time
 from html import unescape
 
+from core import ownership
+from core.extractors import Extractor
 from core.filemanager import FileManager
 
 RESOURCES = ("wood", "stone", "iron")
@@ -281,7 +283,7 @@ class ResourceBalancer:
             data = FileManager.load_json_file("cache/managed/%s" % name)
             if data:
                 out[name.replace(".json", "")] = data
-        return out
+        return ownership.present(out)
 
     @staticmethod
     def _points(village):
@@ -431,6 +433,11 @@ class ResourceBalancer:
             "game.php?village=%s&screen=market&mode=call" % target_id)
         text = getattr(page, "text", "") or ""
         if not text:
+            return None
+        shown = ((Extractor.game_state(text) or {}).get("village") or {}).get("id")
+        if shown is not None and str(shown) != str(target_id):
+            # The game opens one of our own villages when asked for somebody
+            # else's: this one was lost, and would get our resources.
             return None
         # A village whose marketplace is at 0 renders the page without the
         # incoming-resources table at all, which is indistinguishable from a
@@ -1114,7 +1121,8 @@ class ResourceBalancer:
             return False
 
         confirmed = self.wrapper.post_url(confirm_url, data=hidden)
-        if not confirmed:
+        if not confirmed or not Extractor.game_state(confirmed):
+            self.logger.warning("The send did not go through")
             return False
         # Still sitting on the confirmation page means the send did not go
         # through; never report a phantom delivery.

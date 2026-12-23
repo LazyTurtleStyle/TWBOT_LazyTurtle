@@ -56,6 +56,7 @@ class BuildingManager:
         """
         self.wrapper = wrapper
         self.village_id = village_id
+        self.queue, self.waits, self.waits_building = [], [], []
 
     def create_update_links(self, extracted_buildings):
         """
