@@ -800,7 +800,7 @@ def send_command(wrapper, origin_id, x, y, units):
 
 
 def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
-                  network_lead, command_id, expect):
+                  network_lead, command_id, expect, target=None):
     """Wait for the launch moment, re-reading the server clock PRESYNC_SECONDS
     before it, then fire every prepared confirm back-to-back. Returns
     (results, aimed_on, lead_ms): results is [(ok, msg)] per confirm."""
@@ -823,7 +823,12 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
         if wait > PRESYNC_SECONDS + 0.5:
             time.sleep(wait - PRESYNC_SECONDS)
             before = clock.offset_ms
-            clock.sync(wrapper, "game.php?village=%s&screen=overview" % origin)
+            page = clock.sync(wrapper, "game.php?village=%s&screen=overview" % origin)
+            if target:
+                # What already walks there, so the read-back cannot take one of
+                # those for the command launched now.
+                from game import csnipe
+                clock.walking_before = csnipe.outgoing_ids(page, *target)
             if clock.offset_ms is None:
                 clock.offset_ms = before
             wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
@@ -842,14 +847,18 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
 
 def _read_back(wrapper, clock, command, arrival, lead_ms):
     """Where the (first) command really landed: (landed_ms, cancel_url, text).
+    Writes its id down, so a later read-back knows it for another command.
     Records the landing for calibration. (None, None, '') when it could not be
     read."""
     try:
         from game import csnipe
         aim_ms = int(round(arrival * 1000))
-        _cid, landed_ms, cancel_url = csnipe._locate_outgoing(
+        cid, landed_ms, cancel_url = csnipe._locate_outgoing(
             wrapper, clock, command.get("origin_id"), command.get("target_x"),
-            command.get("target_y"), aim_ms)
+            command.get("target_y"), aim_ms, known=csnipe.recorded_ids(),
+            before=getattr(clock, "walking_before", None),
+            first=bool(command.get("waves")))
+        command["outgoing_id"] = cid
     except Exception as exc:  # reading back is a bonus, never a failure
         logger.debug("read-back failed: %s", exc)
         return None, None, ""
@@ -941,7 +950,8 @@ def execute_timed(wrapper, command, network_lead=NETWORK_LEAD, readback=None,
     support = bool(command.get("support"))
     results, aimed_on, lead_ms = _aim_and_fire(
         wrapper, clock, command.get("origin_id"), arrival, duration, [confirm_data],
-        network_lead, command.get("id"), "support" if support else "attack")
+        network_lead, command.get("id"), "support" if support else "attack",
+        target=(command.get("target_x"), command.get("target_y")))
     ok, msg = results[0]
     if not ok:
         return ok, msg
@@ -1085,7 +1095,7 @@ def execute_timed_train(wrapper, command, network_lead=NETWORK_LEAD):
     duration = prepared[0][2]
     results, aimed_on, lead_ms = _aim_and_fire(
         wrapper, clock, origin, arrival, duration, [p[1] for p in prepared],
-        network_lead, command.get("id"), "attack")
+        network_lead, command.get("id"), "attack", target=(x, y))
     sent, errors = [], list(failed)
     for (index, _cd, _duration), (ok, msg) in zip(prepared, results):
         if ok:
@@ -1156,7 +1166,8 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
         except Exception as exc:  # never let one bad command kill the loop
             ok, msg = False, "exception: %s" % exc
         _set_status(cid, "sent" if ok else "failed", path=path,
-                    result=msg, sent_at=int(time.time()))
+                    result=msg, sent_at=int(time.time()),
+                    **({"outgoing_id": c["outgoing_id"]} if c.get("outgoing_id") else {}))
         logger.info(
             "Scheduled attack %s %s -> %s|%s: %s",
             cid, c.get("origin_id"), c.get("target_x"), c.get("target_y"), msg,

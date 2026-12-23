@@ -354,14 +354,16 @@ def _match_clock_ms(text, expected_ms):
     we expect within a few seconds, and return its exact epoch ms.
 
     Pages carry several clocks (countdowns, the server-time footer); only
-    H:MM:SS:mmm forms are considered, and the right one is identified by its
-    second-of-minute relative to `expected_ms` - which also makes the
-    conversion timezone-proof, exactly like the incomings parser."""
+    H:MM:SS:mmm forms are considered, and the right one is identified by where
+    it falls in the quarter of an hour relative to `expected_ms`. Time zones
+    differ by whole quarters, so that is timezone-proof - and unlike the second
+    alone it does not take a command landing minutes away for ours."""
     expected_s = int(expected_ms // 1000)
     best = None
     for match in _RE_CLOCK_MS.finditer(text or ""):
-        second, millis = int(match.group(3)), int(match.group(4))
-        epoch_s = expected_s + ((second - expected_s % 60 + 30) % 60 - 30)
+        second = int(match.group(2)) * 60 + int(match.group(3))
+        millis = int(match.group(4))
+        epoch_s = expected_s + ((second - expected_s % 900 + 450) % 900 - 450)
         epoch_ms = epoch_s * 1000 + millis
         if abs(epoch_ms - expected_ms) <= 3000:
             if best is None or abs(epoch_ms - expected_ms) < abs(best - expected_ms):
@@ -374,8 +376,54 @@ def _extract_cancel_url(text):
     return html_lib.unescape(match.group(1)) if match else None
 
 
+def _command_rows(html, coords):
+    """[(command id, row text)] of the commands to `coords` a page lists."""
+    rows = []
+    for link in BeautifulSoup(html or "", "html.parser").find_all(
+            "a", href=re.compile(r"screen=info_command")):
+        row = link.find_parent("tr")
+        cid = re.search(r"id=(\d+)", link.get("href", ""))
+        if row and cid and coords in row.get_text():
+            rows.append((int(cid.group(1)), row.get_text()))
+    return rows
+
+
+def outgoing_ids(res, target_x, target_y):
+    """Ids of the commands to a target on an overview page, or None when that
+    page could not be read. Taken just before a launch it tells ours apart
+    from everything that was already walking."""
+    if not _is_game_page(res):
+        return None
+    return {cid for cid, _ in _command_rows(
+        res.text, "(%s|%s)" % (target_x, target_y))}
+
+
+def recorded_ids():
+    """Ids the bot wrote down for commands it sent earlier, in any module."""
+    ids = set()
+    for name in (CSNIPE_FILE, "cache/snipes.json", "cache/dodges.json",
+                 attack_scheduler.SCHEDULE_FILE):
+        for entry in attack_scheduler.load_schedule(path=FileManager.get_path(name)):
+            try:
+                ids.add(int(entry.get("outgoing_id")))
+            except (TypeError, ValueError):
+                continue
+    return ids
+
+
+def _is_game_page(res):
+    """Whether this is a logged-in page, not a captcha, a login or nothing."""
+    text = getattr(res, "text", "") or ""
+    if not text or 'data-bot-protect="forced"' in text:
+        return False
+    try:
+        return bool(Extractor.game_state(res))
+    except ValueError:
+        return False
+
+
 def _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
-                     expected_arrival_ms):
+                     expected_arrival_ms, known=(), before=None, first=False):
     """Find our just-sent command and return (command_id, arrival_ms, cancel_url).
 
     The village overview lists outgoing commands as info_command links whose
@@ -384,25 +432,28 @@ def _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
     +-3s) - command ids are NOT chronological, so id order cannot identify it;
     it only serves as a fallback when no row clock parses. The info_command
     page then confirms the millisecond arrival and gives the cancel link. Any
-    of the three may come back None - callers degrade gracefully."""
+    of the three may come back None - callers degrade gracefully.
+
+    What is returned may be cancelled, so it must never be somebody else's:
+    `known` are ids that are certainly not it, and `before` everything that was
+    walking there just before the launch (outgoing_ids; None when not read).
+    Without that reading a command whose clock says another moment is not ours;
+    with it, a new command is ours however late the launch got through.
+    `first` takes the earliest of several (wave 1 of a train) over the nearest."""
     res = clock.sync(wrapper, "game.php?village=%s&screen=overview" % village_id)
     if res is None:
         return None, None, None
     coords = "(%s|%s)" % (target_x, target_y)
     matched, unmatched = [], []
-    soup = BeautifulSoup(res.text, "html.parser")
-    for link in soup.find_all("a", href=re.compile(r"screen=info_command")):
-        row = link.find_parent("tr")
-        if not row or coords not in row.get_text():
+    not_ours = set(known) | set(before or ())
+    for command_id, text in _command_rows(res.text, coords):
+        if command_id in not_ours:
             continue
-        cid = re.search(r"id=(\d+)", link.get("href", ""))
-        if not cid:
-            continue
-        command_id = int(cid.group(1))
-        arrival = _match_clock_ms(row.get_text(), expected_arrival_ms)
+        arrival = _match_clock_ms(text, expected_arrival_ms)
         if arrival is not None:
-            matched.append((abs(arrival - expected_arrival_ms), command_id))
-        else:
+            matched.append((arrival if first else abs(arrival - expected_arrival_ms),
+                            command_id))
+        elif before is not None or not _RE_CLOCK_MS.search(text):
             unmatched.append(command_id)
     candidates = [cid for _, cid in sorted(matched)]
     candidates += [c for c in sorted(set(unmatched), reverse=True)
@@ -414,7 +465,10 @@ def _locate_outgoing(wrapper, clock, village_id, target_x, target_y,
             % (village_id, command_id))
         if page is None or coords not in page.text:
             continue
-        arrival_ms = _match_clock_ms(_page_text(page.text), expected_arrival_ms)
+        text = _page_text(page.text)
+        arrival_ms = _match_clock_ms(text, expected_arrival_ms)
+        if arrival_ms is None and before is None and _RE_CLOCK_MS.search(text):
+            continue
         cancel_url = _extract_cancel_url(page.text)
         if arrival_ms is not None or cancel_url:
             return command_id, arrival_ms, cancel_url
@@ -469,6 +523,7 @@ def _probe_send_bias(wrapper, clock, sid, village_id, tx, ty, units, path,
     Returns (offsets list in ms, epoch ms when all probe troops are back)."""
     unit = next(iter(units))
     offsets = []
+    probes = set()
     home_ms = 0
     for attempt in range(PROBE_COUNT):
         entry = _get(sid, path)
@@ -487,8 +542,11 @@ def _probe_send_bias(wrapper, clock, sid, village_id, tx, ty, units, path,
         # that WAS created and is then abandoned walks to the barb and back
         # with the village's spear, which is how a "failed calibration" left
         # troops in the air. Only the measurement is skipped, never the cancel.
-        _, arrival, cancel_url = _locate_outgoing(
-            wrapper, clock, village_id, tx, ty, aim + duration * 1000)
+        probe_id, arrival, cancel_url = _locate_outgoing(
+            wrapper, clock, village_id, tx, ty, aim + duration * 1000,
+            known=recorded_ids() | probes)
+        if probe_id:
+            probes.add(probe_id)
         cancelled_at = clock.server_now_ms()
         if cancel_url:
             wrapper.get_url(cancel_url)
@@ -617,6 +675,7 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
     before_hit = bool(first_hit) and return_ms < int(first_hit)
 
     attempt = 0
+    attempts = set()              # command ids of this snipe's own earlier sends
     while True:
         attempt += 1
         # Prepare the outgoing command (rally point open + confirm). The
@@ -700,7 +759,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
             # and we are inside it by seconds.
             _, _, stray_url = _locate_outgoing(
                 wrapper, clock, village_id, snipe.get("target_x"),
-                snipe.get("target_y"), send_target + duration * 1000)
+                snipe.get("target_y"), send_target + duration * 1000,
+                known=recorded_ids() | attempts)
             recalled = bool(stray_url) and wrapper.get_url(stray_url) is not None
             return _finish(sid, "failed", "%s%s" % (
                 msg, " - the command it made has been recalled" if recalled
@@ -711,7 +771,10 @@ def execute(wrapper, snipe, path=None, network_lead=0.0):
         # moment when the page cannot be read.
         command_id, arrival_out_ms, cancel_url = _locate_outgoing(
             wrapper, clock, village_id, snipe.get("target_x"),
-            snipe.get("target_y"), send_target + duration * 1000)
+            snipe.get("target_y"), send_target + duration * 1000,
+            known=recorded_ids() | attempts)
+        if command_id:
+            attempts.add(command_id)
         if arrival_out_ms is not None:
             send_actual = arrival_out_ms - duration * 1000
             send_low = send_high = send_actual

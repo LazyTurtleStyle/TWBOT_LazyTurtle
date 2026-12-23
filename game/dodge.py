@@ -739,7 +739,8 @@ def _send(wrapper, clock, entry, settings, path):
             # The game may have made a command anyway; never leave the troops
             # walking without a planned cancel.
             _, _, stray = csnipe._locate_outgoing(
-                wrapper, clock, vid, tx, ty, fired_at + duration * 1000)
+                wrapper, clock, vid, tx, ty, fired_at + duration * 1000,
+                known=csnipe.recorded_ids())
             if stray:
                 wrapper.get_url(stray)
             _event(did, "send refused: %s%s" % (
@@ -747,7 +748,8 @@ def _send(wrapper, clock, entry, settings, path):
                 path=path)
             return False
         command_id, arrival_ms, cancel_url = csnipe._locate_outgoing(
-            wrapper, clock, vid, tx, ty, fired_at + duration * 1000)
+            wrapper, clock, vid, tx, ty, fired_at + duration * 1000,
+            known=csnipe.recorded_ids())
         if arrival_ms is not None:
             send_low = send_high = arrival_ms - duration * 1000
         else:
