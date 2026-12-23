@@ -12,7 +12,7 @@
 {% block content %}
 <style>
 .log-wrap {
-	background: #0d0d0b;
+	background: var(--well);
 	border: 1px solid var(--line);
 	border-radius: 4px;
 	padding: 0;
@@ -33,7 +33,7 @@
 }
 .log-toolbar .path {
 	font-family: var(--mono);
-	font-size: 11px;
+	font-size: var(--small);
 	color: var(--ink-faint);
 	flex: 1;
 	overflow: hidden;
@@ -47,23 +47,22 @@
 }
 .log-line {
 	font-family: var(--mono);
-	font-size: 12px;
+	font-size: var(--small);
 	line-height: 1.6;
 	white-space: pre-wrap;
 	word-break: break-all;
-	color: #b8b0a0;
+	color: var(--ink-dim);
 }
-.log-line.err  { color: #ef6e62; }
-.log-line.warn { color: #e0a04a; }
-.log-line.info { color: #8fb87a; }
+.log-line.err  { color: var(--bad-text); }
+.log-line.warn { color: var(--note); }
+.log-line.info { color: var(--good); }
 .log-empty {
 	font-family: var(--mono);
-	font-size: 13px;
+	font-size: var(--small);
 	color: var(--ink-faint);
 	padding: 32px 0;
 	text-align: center;
 }
-#autoScroll { accent-color: var(--ember); }
 #liveDot {
 	display: inline-block;
 	width: 7px; height: 7px;
@@ -72,16 +71,16 @@
 	margin-right: 4px;
 	vertical-align: middle;
 }
-#liveDot.live { background: #8fb87a; box-shadow: 0 0 4px #8fb87a88; }
+#liveDot.live { background: var(--good);  }
 </style>
 
 <div class="section-head" style="margin-bottom:14px">
 	<div class="flex" style="gap:8px;align-items:center">
 		<span id="liveDot"></span>
-		<label class="faint" style="font-size:12px;cursor:pointer">
+		<label class="faint" style="font-size:var(--small);cursor:pointer">
 			<input type="checkbox" id="autoScroll" checked> auto-scroll
 		</label>
-		<select id="lineCount" class="field" style="width:auto;padding:3px 8px;font-size:12px">
+		<select id="lineCount" class="field" style="width:auto;padding:3px 8px;font-size:var(--small)">
 			<option value="50">50 lines</option>
 			<option value="100">100 lines</option>
 			<option value="200" selected>200 lines</option>

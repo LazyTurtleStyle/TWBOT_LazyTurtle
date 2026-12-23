@@ -1,70 +1,20 @@
-<!doctype html>
-<html lang="en">
-<head>
-	<meta charset="utf-8">
-	<title>Open Game · TWB</title>
-	<style>
-		:root {
-			--bg: #15130E; --surface: #211D17; --surface-2: #282318;
-			--line: #322E28; --ink: #F1EAD9; --ink-dim: #C0B7A5; --ink-faint: #968D7B;
-			--ember: #E07B2C; --ember-dim: #b9631f; --moss: #93A56A; --blood: #D24B3E;
-			--gold: #C9A24B; --mono: "IBM Plex Mono", ui-monospace, monospace;
-			--radius: 6px;
-		}
-		* { box-sizing: border-box; margin: 0; padding: 0; }
-		body { background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans", system-ui, sans-serif; padding: 32px 16px; }
-		.wrap { max-width: 600px; margin: 0 auto; }
-		h2 { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
-		.eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-faint); margin-bottom: 24px; display: block; }
-		.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 16px; }
-		.card-head { padding: 12px 16px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-		.card-head h3 { font-size: 14px; font-weight: 600; }
-		.card-body { padding: 16px; }
-		.step { display: flex; gap: 12px; margin-bottom: 16px; }
-		.step:last-child { margin-bottom: 0; }
-		.step-n { flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; background: var(--ember); font-size: 12px; font-weight: 700; color: #fff; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
-		.step-body { flex: 1; font-size: 13px; color: var(--ink-dim); line-height: 1.6; }
-		.step-body strong { color: var(--ink); }
-		code { font-family: var(--mono); font-size: 11px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 3px; padding: 1px 5px; color: var(--ember); }
-		.url-box { font-family: var(--mono); font-size: 11px; color: var(--ink-dim); word-break: break-all; }
-		button, a.btn { cursor: pointer; border: none; border-radius: var(--radius); font-size: 13px; font-weight: 600; padding: 8px 16px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
-		.btn-ember { background: var(--ember); color: #fff; }
-		.btn-ember:hover { background: var(--ember-dim); color: #fff; }
-		.btn-sm { padding: 5px 10px; font-size: 12px; }
-		/* The second download needs to read as a button without competing with
-		   the first, and this page had no variant for that. */
-		.btn-quiet { background: var(--surface-2); color: var(--ink); border: 1px solid var(--line); }
-		.btn-quiet:hover { border-color: var(--ember-dim); color: var(--ink); }
-		/* The browser default link blue is unreadable on this background. */
-		.note a, .step-body a:not(.btn) { color: var(--ember); text-decoration: underline; }
-		.pill { font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 99px; }
-		.pill-moss { background: rgba(147,165,106,.15); color: var(--moss); border: 1px solid rgba(147,165,106,.4); }
-		.pill-dim { background: var(--surface-2); color: var(--ink-faint); border: 1px solid var(--line); }
-		.note { font-size: 12px; color: var(--ink-faint); line-height: 1.6; margin-top: 16px; }
-	</style>
-</head>
-<body>
-<div class="wrap">
-	<h2>Open Game</h2>
-	<span class="eyebrow">Session restore · {{ domain or 'no world configured' }}</span>
-
-	<!-- Game URL bar -->
-	<div class="card" style="margin-bottom:24px">
-		<div class="card-head">
-			<div>
-				<div style="font-size:11px;color:var(--ink-faint);margin-bottom:4px">Game URL</div>
-				<div class="url-box">{{ endpoint or '(not configured)' }}</div>
-			</div>
-			<div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-				<span id="extPill" class="pill pill-dim">extension not detected</span>
-				<button id="openBtn" class="btn-ember btn-sm" onclick="openGame()">Open game</button>
-			</div>
-		</div>
-	</div>
-
+{% extends "shell.html" %}
+{% block title %}Open the game{% endblock %}
+{% block content %}
+<style>
+	.step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 10px 0; }
+	.step-n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--line-strong); font-weight: 600; }
+	.step-body { color: var(--ink-dim); max-width: 74ch; } .step-body strong { color: var(--ink); } .step-body .btn { margin: 0 6px 8px 0; }
+</style>
+<div class="stackv">
+	<p class="muted">Opens the game in your browser with the session of the bot, so the bot keeps running.</p>
+	<div class="panel"><div class="panel-body flex between" style="flex-wrap:wrap">
+		<span>{{ endpoint or 'No game address yet. Add a world on the Settings page.' }}</span>
+		<span class="flex"><span id="extPill" class="badge">extension not found</span>
+			<button type="button" id="openBtn" class="btn btn-ember" onclick="openGame()">Open the game</button></span></div></div>
 	<!-- Install instructions -->
 	<div class="card">
-		<div class="card-head">
+		<div class="card-header">
 			<h3>TWB Session Restore extension</h3>
 		</div>
 		<div class="card-body">
@@ -72,8 +22,8 @@
 				<div class="step-n">1</div>
 				<div class="step-body">
 					<a class="btn btn-ember btn-sm" href="/app/tw-extension.zip">Download for Chrome/Edge</a>
-					<a class="btn btn-quiet btn-sm" style="margin-left:6px" href="/app/tw-extension-firefox.zip">Download for Firefox</a>
-					<span style="margin-left:8px">unzip it to a permanent folder on your PC (one-time).</span>
+					<a class="btn btn-sm" href="/app/tw-extension-firefox.zip">Download for Firefox</a>
+					<span>unzip it to a permanent folder on your PC (one-time).</span>
 					<br>Both are pre-configured for this server and world <strong>{{ active_world or 'default' }}</strong>, no setup needed.
 					The only difference is one line of the manifest: Chrome runs the extension as a service
 					worker, Firefox as an event page. The code is identical.
@@ -89,7 +39,7 @@
 					<br><br>
 					<strong>Firefox:</strong> go to <code>about:debugging#/runtime/this-firefox</code>,
 					click <strong>Load Temporary Add-on</strong> and pick the <code>manifest.json</code> inside the folder.
-					<br><span class="note" style="display:inline">Read this bit: Firefox drops a temporary add-on
+					<br><span>Firefox drops a temporary add-on
 					<strong>every time it restarts</strong> &mdash; which is exactly when you need it after a reboot.
 					To make it stick, upload the zip to
 					<a href="https://addons.mozilla.org/developers/addon/submit/distribution" target="_blank" rel="noopener">addons.mozilla.org</a>
@@ -118,7 +68,8 @@
 		and the extension takes over again.
 	</p>
 </div>
-
+{% endblock %}
+{% block scripts %}
 <script>
 var activeWorld = {{ (active_world or "")|tojson }};
 
@@ -127,8 +78,8 @@ window.addEventListener('load', function () {
 	setTimeout(function () {
 		if (document.documentElement.hasAttribute('data-twb-ext')) {
 			var pill = document.getElementById('extPill');
-			pill.textContent = 'extension installed ✓';
-			pill.className = 'pill pill-moss';
+			pill.textContent = 'extension installed';
+			pill.className = 'badge moss';
 		}
 	}, 300);
 });
@@ -137,9 +88,8 @@ function openGame() {
 	if (document.documentElement.hasAttribute('data-twb-ext')) {
 		window.postMessage({type: 'twb-open-game', world: activeWorld}, '*');
 	} else {
-		alert('Extension not detected, follow the install steps below, then reload this page.');
+		ui.toast('Install the extension first, with the steps below. Then reload this page', true);
 	}
 }
 </script>
-</body>
-</html>
+{% endblock %}

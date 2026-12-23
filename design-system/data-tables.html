@@ -1,15 +1,9 @@
 <!-- @dsCard group="Data" name="Table" -->
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head>
-<body>
-	<div class="panel" style="max-width:620px">
-		<table class="tw">
-			<thead><tr><th>Action</th><th>Route</th><th>Wall</th><th class="num">Loot</th><th class="num">When</th></tr></thead>
-			<tbody>
-				<tr><td><span class="badge ember">attack</span></td><td class="coord">10569 &rarr; 9611</td><td><span class="badge dim">wall 1</span></td><td class="num" style="color:var(--gold)">1,567</td><td class="num faint">2m ago</td></tr>
-				<tr><td><span class="badge dim">scout</span></td><td class="coord">10569 &rarr; 9844</td><td><span class="badge gold">wall 6</span></td><td class="num"></td><td class="num faint">14m ago</td></tr>
-				<tr class="alert"><td><span class="badge blood">incoming attack</span></td><td class="coord">8392 &rarr; 10569</td><td></td><td class="num"><span class="badge blood">&minus;15</span></td><td class="num faint">1h ago</td></tr>
-			</tbody>
-		</table>
-	</div>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Table</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css"></head>
+<body style="padding:24px"><div class="stack" style="max-width:760px">
+<div class="panel"><table class="table"><thead><tr><th>Village</th><th class="num">Points</th><th>Status</th></tr></thead><tbody><tr><td><a class="vlink" href="#">008 Redmoor</a> <span class="coord">497|485</span></td><td class="num">11,972</td><td><span class="badge moss">clear</span></td></tr><tr class="table-danger"><td><a class="vlink" href="#">025 Kingsrest</a> <span class="coord">508|493</span></td><td class="num">9,946</td><td><span class="badge blood">incoming</span></td></tr></tbody></table></div>
+<p class="muted">On a phone a table with five columns or more turns into a card per row (class cards, set by ui.js).</p>
+</div></body></html>

@@ -2140,11 +2140,11 @@ def overview_attention(data, overview):
         return "%d %s%s" % (n, word, "" if n == 1 else "s")
     lost = [c for c in DataReader.schedule_grab() if c.get("status") in ("failed", "missed")]
     if lost:
-        add("attack", many(len(lost), "planned command") + " did not go", "Look at them in the scheduler",
+        add("attack", many(len(lost), "planned command") + " did not go", "Missed or failed. The scheduler shows why",
             "/attacks#scheduler")
     stopped = [f for f in DataReader.playerfarm_grab() if f.get("status") == "stopped"]
     if stopped:
-        add("farms", many(len(stopped), "player farm") + " stopped", "The bot stopped them after a bad report",
+        add("farms", many(len(stopped), "player farm") + " stopped", "After a bad report, or the game refused the attack",
             "/farms#players")
     if full:
         balancing = settings.value_of(settings.SETTINGS["balancer.enabled"], config)

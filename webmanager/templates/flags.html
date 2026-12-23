@@ -14,10 +14,10 @@
 	.fl-pool { display: flex; flex-wrap: wrap; gap: .8rem; }
 	.fl-card { flex: 1 1 210px; border: 1px solid var(--line); border-radius: 4px;
 		padding: .55rem .7rem; background: var(--surface); }
-	.fl-card.short { border-color: rgba(210,75,62,.5); }
+	.fl-card.short { border-color: var(--note-line); }
 	.fl-card .n { font-family: var(--display); font-size: 22px; line-height: 1.1; }
-	.fl-card .sub { font-size: 11px; color: var(--ink-faint); }
-	.fl-lv { font-size: 11px; color: var(--ink-dim); }
+	.fl-card .sub { font-size: var(--small); color: var(--ink-faint); }
+	.fl-lv { font-size: var(--small); color: var(--ink-dim); }
 	#fl-saved { position: fixed; bottom: 1rem; right: 1rem; z-index: 1050; display: none; }
 </style>
 
@@ -53,13 +53,13 @@
 	<div class="card-body py-2">
 		<div class="small text-muted">Applying the plan now would make <strong>{{ fl.moves_planned }}</strong> change(s). See the Next column at the bottom.{% if not fl.manage %} Refresh from game only reads, so you can try a plan before you switch this on.{% endif %}</div>
 		{% if fl.cooldown %}
-		<div class="small mt-2" style="color:var(--ember)">
-			&#9201; The game has flag changes on <strong>cooldown</strong>. Moves wait for the next pass.
+		<div class="small mt-2" style="color:var(--accent)">
+			The game has flag changes on <strong>cooldown</strong>. Moves wait for the next pass.
 		</div>
 		{% endif %}
 		{% if fl.pending_run or fl.pending_refresh %}
-		<div class="small mt-2" style="color:var(--ember)">
-			&#9201; {{ ('Recheck (every upgrade)' if fl.pending_full else 'Apply') if fl.pending_run else 'Refresh' }} queued &mdash; it runs on the bot's next cycle.
+		<div class="small mt-2" style="color:var(--accent)">
+			{{ ('Recheck (every upgrade)' if fl.pending_full else 'Apply') if fl.pending_run else 'Refresh' }} queued &mdash; it runs on the bot's next cycle.
 		</div>
 		{% endif %}
 	</div>
@@ -73,7 +73,7 @@
 	<div class="card-body py-2">
 		{% if fl.owned_total == 0 %}
 			{% if fl.raw %}
-			<div class="small" style="color:var(--ember)">The flag screen sent something this page could
+			<div class="small" style="color:var(--accent)">The flag screen sent something this page could
 				not read. That is a parser bug, not an empty account &mdash; the raw payload is below so it
 				can be fixed:</div>
 			<pre class="small mt-2 mb-0" style="white-space:pre-wrap">{{ fl.raw }}</pre>
@@ -87,7 +87,7 @@
 		<div class="fl-pool">
 			{% for t in fl.types %}{% if t.owned or t.want %}
 			<div class="fl-card {{ 'short' if t.short }}">
-				<div class="n">{{ t.owned }}<span class="fl-lv" style="font-size:13px"> owned</span></div>
+				<div class="n">{{ t.owned }}<span class="fl-lv" style="font-size:var(--small)"> owned</span></div>
 				<div><strong>{{ t.name }}</strong></div>
 				<div class="sub">{{ t.effect }}</div>
 				<div class="fl-lv mt-1">
@@ -98,7 +98,7 @@
 					{% if t.want %}&middot; <strong>{{ t.want }} wanted</strong>{% endif %}
 				</div>
 				{% if t.short %}
-				<div class="sub" style="color:#ef6e62">{{ t.short }} village(s) cannot be served</div>
+				<div class="sub" style="color:var(--note)">{{ t.short }} village(s) cannot be served</div>
 				{% endif %}
 			</div>
 			{% endif %}{% endfor %}
@@ -114,7 +114,7 @@
 			<small class="text-muted ml-2">later rows win where groups overlap &mdash;
 				put [All villages] first and the exceptions below it</small></span>
 		<span class="ml-auto d-flex align-items-center" style="gap:.6rem">
-			<span class="faint" style="font-size:12px" id="fl-rowcount">{{ fl.rows|length }} row(s)</span>
+			<span class="faint" style="font-size:var(--small)" id="fl-rowcount">{{ fl.rows|length }} row(s)</span>
 			<button class="btn btn-sm" id="fl-add">Add row</button>
 		</span>
 	</div>
@@ -131,8 +131,8 @@
 </div>
 
 {% if fl.unmet %}
-<div class="card mb-3" style="border-color:rgba(210,75,62,.4)">
-	<div class="card-header py-2"><strong style="color:#ef6e62">Asked for, not owned</strong>
+<div class="card mb-3" style="border-color:var(--note-line)">
+	<div class="card-header py-2"><strong style="color:var(--note)">Asked for, not owned</strong>
 		<small class="text-muted ml-2">{{ fl.unmet|length }} village(s) the plan could not serve on the last pass</small></div>
 	<div class="table-responsive fl-scroll">
 		<table class="table table-sm table-striped mb-0 fl-state-table">
@@ -277,7 +277,7 @@ function flRender() {
 		var count = $('<td class="text-right mono">').text(
 			row.villages === null || row.villages === undefined ? '—' : row.villages);
 		if (row.missing) {
-			count.append($('<div class="fl-lv" style="color:#ef6e62">no such group</div>'));
+			count.append($('<div class="fl-lv" style="color:var(--note)">no such group</div>'));
 		}
 		tr.append($('<td>').append(gsel))
 			.append($('<td class="fl-arrow">&rarr;</td>'))

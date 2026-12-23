@@ -11,21 +11,20 @@
 	.tr-editing { min-width: 15rem; }
 	/* A row the rally point would refuse. Marked, not disabled: it is still
 	   queueable, because sending it anyway is the user's call. */
-	tr.floor-short > td { background: rgba(210,75,62,.10); }
+	tr.floor-short > td { background: var(--bad-soft); }
 	.p-floor { line-height: 1.2; margin-top: .15rem; }
 	/* The import controls do two unrelated jobs - troops for every ticked row,
 	   and the shape of the noble train - so they are fenced off from each
 	   other and each says out loud what it touches. */
-	.imp-group { border: 1px solid var(--border); border-radius: 5px;
+	.imp-group { border: 1px solid var(--line); border-radius: 5px;
 		padding: .1rem .6rem .5rem; margin: 0; max-width: 34rem; }
-	.imp-legend { float: none; width: auto; font-size: .72rem; text-transform: uppercase;
-		letter-spacing: .09em; color: var(--accent); padding: 0 .35rem; margin: 0 0 .2rem; }
-	.imp-hint { font-size: .78rem; color: var(--muted); margin-top: .35rem; max-width: 32rem; }
+	.imp-legend { float: none; width: auto; font-size: var(--small); color: var(--accent); padding: 0 .35rem; margin: 0 0 .2rem; }
+	.imp-hint { font-size: var(--small); color: var(--ink-dim); margin-top: .35rem; max-width: 32rem; }
 	/* The dark re-skin leaves disabled inputs unstyled, so the browser default
 	   renders their text near-invisible here and a switched-off control reads as
 	   a broken one. Keep the value legible and say "off" with colour instead. */
 	.imp-group select:disabled, .imp-group input:disabled {
-		color: var(--muted); background: var(--input-bg);
+		color: var(--ink-dim); background: var(--field);
 		border-style: dashed; opacity: 1; cursor: not-allowed; }
 	.imp-steps li { margin-bottom: .15rem; }
 	.coord { font-variant-numeric: tabular-nums; }
@@ -42,14 +41,14 @@
 <ul class="nav nav-tabs mb-3" id="atk-tabs">
 	<li class="nav-item"><a class="nav-link active" href="#overview" data-pane="overview">Overview</a></li>
 	<li class="nav-item"><a class="nav-link" href="#scheduler" data-pane="scheduler">Scheduler
-		{% if pending_count %}<span class="badge badge-danger">{{ pending_count }}</span>{% endif %}</a></li>
+		{% if pending_count %}<span class="badge badge-warning">{{ pending_count }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#planner" data-pane="planner">Planner</a></li>
 	<li class="nav-item"><a class="nav-link" href="#import" data-pane="import">Import plan</a></li>
 	<li class="nav-item"><a class="nav-link" href="#nobles" data-pane="nobles">Noble spam</a></li>
 	<li class="nav-item"><a class="nav-link" href="#antisnipe" data-pane="antisnipe">Anti-snipe</a></li>
 	{% set noble_armed = noble.jobs|selectattr('status', 'equalto', 'armed')|list|length %}
 	<li class="nav-item"><a class="nav-link" href="#noble" data-pane="noble">Noble barb
-		{% if noble_armed %}<span class="badge badge-danger">{{ noble_armed }}</span>{% endif %}</a></li>
+		{% if noble_armed %}<span class="badge badge-warning">{{ noble_armed }}</span>{% endif %}</a></li>
 </ul>
 
 <!-- ---------- Overview: tracked targets ---------- -->
@@ -162,13 +161,13 @@
 					<td class="text-right">{% if t.last_attack %}<span title="{{ t.last_attack|ts }}">{{ t.last_attack|ago }}</span>{% else %}—{% endif %}</td>
 					<td class="text-right eta-cell"{% if t.coords %} data-x="{{ t.coords[0] }}" data-y="{{ t.coords[1] }}"{% endif %}>—</td>
 					<td class="text-right" style="white-space:nowrap">{% if t.coords %}
-						<button class="btn btn-outline-primary btn-sm py-0"
+						<button class="btn btn-sm py-0"
 							onclick="scheduleTarget({{ t.coords[0] }}, {{ t.coords[1] }})">Schedule</button>
-						<button class="btn btn-outline-secondary btn-sm py-0"
+						<button class="btn btn-sm py-0"
 							onclick="planTarget({{ t.coords[0] }}, {{ t.coords[1] }})">Plan</button>{% endif %}</td>
 				</tr>
 				{% else %}
-				<tr><td colspan="7" class="text-muted">No tracked targets yet.</td></tr>
+				<tr><td colspan="7" class="text-muted">No targets yet. The bot adds barbarian villages here once farming is on.</td></tr>
 				{% endfor %}
 			</tbody>
 		</table>
@@ -213,7 +212,7 @@
 						<input id="s_ty" type="number" class="form-control form-control-sm" />
 					</div>
 					<div class="form-group col-auto mb-2 d-flex align-items-end">
-						<button class="btn btn-outline-secondary btn-sm" onclick="copyPlanTarget()">⇐ planner</button>
+						<button class="btn btn-sm" onclick="copyPlanTarget()">From planner</button>
 					</div>
 				</div>
 				<div class="form-group mb-2">
@@ -230,7 +229,7 @@
 						<select id="s_template" class="form-control form-control-sm"></select>
 					</div>
 					<div class="form-group col-auto mb-2">
-						<button id="s_template_fill" class="btn btn-outline-secondary btn-sm">Fill</button>
+						<button id="s_template_fill" class="btn btn-sm">Fill</button>
 					</div>
 				</div>
 				<div id="s_units" class="form-row"></div>
@@ -280,7 +279,7 @@
 
 				<div id="s_preview" class="small mb-2"></div>
 				<div id="s_waves" class="small mb-2"></div>
-				<button id="s_submit" class="btn btn-primary btn-sm">Schedule attack</button>
+				<button id="s_submit" class="btn btn-ember btn-sm">Schedule attack</button>
 				<div id="s_msg" class="small mt-2"></div>
 			</div>
 		</div>
@@ -298,9 +297,9 @@
 						class="form-control form-control-sm" style="width:6rem"
 						title="Milliseconds. 1000 is a second; 200 is about the gap a defender needs to slip a snipe in.">
 					<small class="text-muted">ms</small>
-					<button class="btn btn-outline-secondary btn-sm py-0" onclick="shiftSched(-1)"
+					<button class="btn btn-sm py-0" onclick="shiftSched(-1)"
 						title="Land earlier">&minus;</button>
-					<button class="btn btn-outline-secondary btn-sm py-0" onclick="shiftSched(1)"
+					<button class="btn btn-sm py-0" onclick="shiftSched(1)"
 						title="Land later">+</button>
 					<button class="btn btn-outline-danger btn-sm py-0 ml-2" onclick="cancelTicked()"
 						title="Cancel every ticked command">Cancel ticked</button>
@@ -328,7 +327,7 @@
 				</div>
 			</div>
 			<div class="table-responsive">
-				<table class="table table-sm planner-table mb-0">
+				<table data-lead="1" class="table table-sm planner-table mb-0">
 					<thead><tr>
 						<th><input type="checkbox" id="rt_all" title="tick every movable command"></th>
 						<th>Target</th><th>Origin</th><th>Units</th>
@@ -352,7 +351,7 @@
 								{% if c.target_name %}<small class="text-muted d-block">{{ c.target_name }}</small>{% endif %}</td>
 							<td><small>{{ c.origin_name }}</small></td>
 							<td class="tr-cell" data-id="{{ c.id }}">
-								{% if c.status == 'pending' %}<a href="#" class="tr-edit btn btn-outline-secondary btn-sm py-0 float-right ml-2"
+								{% if c.status == 'pending' %}<a href="#" class="tr-edit btn btn-sm py-0 float-right ml-2"
 									data-id="{{ c.id }}" title="Change the template this command carries">edit</a>{% endif %}
 								<small>
 								{% if c.waves %}
@@ -391,7 +390,7 @@
 								onclick="cancelSched('{{ c.id }}')">Cancel</button>{% endif %}</td>
 						</tr>
 						{% else %}
-						<tr><td colspan="8" class="text-muted">No scheduled commands.</td></tr>
+						<tr><td colspan="8" class="text-muted">Nothing planned. Fill in the form to plan an attack, or paste a whole plan on the Import plan tab.</td></tr>
 						{% endfor %}
 					</tbody>
 				</table>
@@ -481,7 +480,7 @@
 		<textarea id="p_text" class="form-control form-control-sm" rows="5"
 			placeholder="512|507->507|517,11.18,axe,Attack,2026-08-14 08:03:00.000,03:21:14.000,2026-08-14 04:41:46.000,1"></textarea>
 		<div class="mt-2 mb-2">
-			<button id="p_parse" class="btn btn-outline-primary btn-sm">Read plan</button>
+			<button id="p_parse" class="btn btn-sm">Read plan</button>
 			<span class="small text-muted ml-2">reads the paste above; nothing is sent</span>
 		</div>
 		<div class="d-flex align-items-start flex-wrap" style="gap:.75rem">
@@ -493,10 +492,10 @@
 						<div class="input-group input-group-sm">
 							<select id="p_template" class="form-control form-control-sm"></select>
 							<div class="input-group-append">
-								<button id="p_template_fill" class="btn btn-outline-secondary btn-sm"
+								<button id="p_template_fill" class="btn btn-sm"
 									title="Fills the troop box of every ticked row, noble rows included - those keep their noble count.">Apply to ticked</button>
-								<button id="p_template_reload" class="btn btn-outline-secondary btn-sm"
-									title="Re-read your templates from the game (after editing one in-game). The bot picks it up within a few minutes.">↻</button>
+								<button id="p_template_reload" class="btn btn-sm"
+									title="Re-read your templates from the game (after editing one in-game). The bot picks it up within a few minutes.">Read again</button>
 							</div>
 						</div>
 					</div>
@@ -574,7 +573,7 @@
 		</table>
 	</div>
 	<div class="card-body py-2">
-		<button id="p_queue" class="btn btn-primary btn-sm" disabled>Queue selected commands</button>
+		<button id="p_queue" class="btn btn-ember btn-sm" disabled>Queue selected commands</button>
 		<span id="p_result" class="small ml-2"></span>
 	</div>
 </div>
@@ -619,9 +618,9 @@
 				<textarea id="nob_night" rows="2" class="form-control form-control-sm mono" placeholder="Tragedy under Grace = 23:00-07:00" onchange="nobSaveNight()"></textarea></div>
 			<div class="form-check small mb-3"><input id="nob_clears" type="checkbox" class="form-check-input">
 				<label class="form-check-label" for="nob_clears">only behind clears (big attacks)</label></div>
-			<button class="btn btn-sm btn-outline-secondary" onclick="nobView()">Read targets</button>
-			<button class="btn btn-sm btn-primary" onclick="nobPlan()">Plan nobles</button>
-			<button class="btn btn-sm btn-outline-secondary" onclick="nobRename('nob_targets', 'nob_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
+			<button class="btn btn-sm" onclick="nobView()">Read targets</button>
+			<button class="btn btn-sm btn-ember" onclick="nobPlan()">Plan nobles</button>
+			<button class="btn btn-sm" onclick="nobRename('nob_targets', 'nob_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
 			<div id="nob_status" class="small text-muted mt-2"></div>
 		</div></div>
 	</div>
@@ -662,9 +661,9 @@
 				<div class="form-group col-4 mb-2"><label class="small mb-1">Skip gaps under</label><input id="as_min_gap" type="number" min="1" value="11" class="form-control form-control-sm"></div>
 				<div class="form-group col-4 mb-2"><label class="small mb-1">Sends / minute</label><input id="as_rate" type="number" min="1" value="3" class="form-control form-control-sm"></div>
 			</div>
-			<button class="btn btn-sm btn-outline-secondary" onclick="asPlan(false)">Read nobles</button>
-			<button class="btn btn-sm btn-primary" onclick="asPlan(true)">Plan ticked</button>
-			<button class="btn btn-sm btn-outline-secondary" onclick="nobRename('as_targets', 'as_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
+			<button class="btn btn-sm" onclick="asPlan(false)">Read nobles</button>
+			<button class="btn btn-sm btn-ember" onclick="asPlan(true)">Plan ticked</button>
+			<button class="btn btn-sm" onclick="nobRename('as_targets', 'as_status')" title="Rename your nobles on these targets to x|y [n ms]">Rename nobles (ms)</button>
 			<div id="as_status" class="small text-muted mt-2"></div>
 		</div></div>
 	</div>
@@ -686,7 +685,7 @@
 	the overshoot guard never has more than <code>ceil(loyalty / 35)</code> nobles under way at once, so a
 	lucky train can't drop a spare noble on a village you already own. With fewer nobles home it sends
 	what's there and repeats after the round trip. Multiple nobles go out as separate attacks seconds
-	apart. Auto-stops (never auto-resumes): conquered &#127881;, taken by another player, red report,
+	apart. Auto-stops (never auto-resumes): conquered, taken by another player, red report,
 	noble died without its hit landing, or the rally point refuses twice.
 	<strong>Jobs start disarmed, arm them yourself.</strong>
 </div>
@@ -723,7 +722,7 @@
 					<small class="text-muted">Send when at least this % of the escort is home (some troops may be
 						out farming); it sends what's there, capped at the configured amounts.</small>
 				</div>
-				<button id="nb_submit" class="btn btn-primary btn-sm" onclick="nbAdd()">Add jobs (disarmed)</button>
+				<button id="nb_submit" class="btn btn-ember btn-sm" onclick="nbAdd()">Add jobs (disarmed)</button>
 				<div id="nb_msg" class="small mt-2"></div>
 			</div>
 		</div>
@@ -746,9 +745,9 @@
 						<tr>
 							<td style="white-space:nowrap">
 								<span class="text-muted">{{ loop.index }}</span>
-								<button class="btn btn-outline-secondary btn-sm py-0 px-1" title="Higher priority"
+								<button class="btn btn-sm py-0 px-1" title="Higher priority"
 									onclick="nbMove('{{ j.id }}','up')" {% if loop.first %}disabled{% endif %}>&uarr;</button><button
-									class="btn btn-outline-secondary btn-sm py-0 px-1" title="Lower priority"
+									class="btn btn-sm py-0 px-1" title="Lower priority"
 									onclick="nbMove('{{ j.id }}','down')" {% if loop.last %}disabled{% endif %}>&darr;</button></td>
 							<td class="coord">{{ j.target_x }}|{{ j.target_y }}
 								{% if j.target_name %}<small class="text-muted d-block">{{ j.target_name }}</small>{% endif %}</td>
@@ -757,7 +756,7 @@
 							<td>
 								{% if j.status == 'armed' %}<span class="badge badge-success">armed</span>
 								{% elif j.status == 'paused' %}<span class="badge badge-secondary">disarmed</span>
-								{% elif j.status == 'done' %}<span class="badge badge-primary">conquered &#127881;</span>
+								{% elif j.status == 'done' %}<span class="badge badge-primary">conquered</span>
 								{% else %}<span class="badge badge-danger" title="{{ j.stop_reason }}">stopped</span>{% endif %}
 								{% set own = (j.in_flight.nobles if j.in_flight else 0) or 0 %}
 								{% set seen = j.nobles_flying or 0 %}
@@ -776,7 +775,7 @@
 								<button class="btn btn-outline-danger btn-sm py-0" onclick="nbRemove('{{ j.id }}')">&times;</button></td>
 						</tr>
 						{% else %}
-						<tr><td colspan="8" class="text-muted">No noble jobs yet.</td></tr>
+						<tr><td colspan="8" class="text-muted">No noble jobs yet. Add a barbarian village on the left, then switch the job on yourself.</td></tr>
 						{% endfor %}
 					</tbody>
 				</table>
@@ -1026,7 +1025,7 @@ function schedPreview() {
 	const past = send < new Date();
 	el.innerHTML = 'Slowest travel '+fmtDur(sec)+' · send at <strong>'+fmtClock(send)+'</strong> '+
 		(past ? '<span class="text-danger">(already past, pick a later arrival)</span>'
-		      : '<span class="text-success">✓</span>');
+		      : '<span class="text-success">ok</span>');
 }
 function copyPlanTarget() {
 	document.getElementById('s_tx').value = document.getElementById('tx').value;
@@ -1105,8 +1104,8 @@ function toggleTrain() {
 		document.getElementById('s_train_mode').value === 'front' ? '' : 'none';
 	wavePreview();
 }
-function cancelSched(id) {
-	if (!confirm('Cancel this scheduled attack?')) return;
+async function cancelSched(id) {
+	if (!await ui.ask('Cancel this command?', 'It will not be sent.', 'Cancel the command', true)) return;
 	fetch(appUrl('/app/attack/schedule/cancel', 'id='+encodeURIComponent(id)))
 		.then(r => r.json()).then(() => location.reload());
 }
@@ -1216,12 +1215,12 @@ function rtPost(rows, what) {
 }
 /* Cancelling one at a time is fine for one; a plan that turned out wrong is
    twenty rows, and late in a world it is a great deal more than that. */
-function cancelTicked() {
+async function cancelTicked() {
 	const ids = [];
 	document.querySelectorAll('.rt-pick:checked').forEach(cb => ids.push(cb.getAttribute('data-id')));
 	if (!ids.length) { alert('Tick the commands to cancel first.'); return; }
-	if (!confirm('Cancel ' + ids.length + ' command' + (ids.length === 1 ? '' : 's') +
-		'?\n\nTroops already sent are not recalled - this only stops what has not left yet.')) return;
+	if (!await ui.ask('Cancel ' + ids.length + ' command' + (ids.length === 1 ? '' : 's') + '?',
+		'Troops that already left are not called back. This only stops what has not left yet.', 'Cancel them', true)) return;
 	fetch(appUrl('/app/attack/schedule/cancel_many'), {
 		method: 'POST', headers: {'Content-Type': 'application/json'},
 		body: JSON.stringify({ids: ids})
@@ -1331,8 +1330,8 @@ function trEditor(cell, row, id) {
 		(isFake ? '<div class="form-inline mb-1"><label class="small text-muted mr-1">waves</label>' +
 			'<input type="number" min="2" max="10" class="form-control form-control-sm tr-waves" ' +
 			'style="width:4.5rem"></div>' : '') +
-		'<button class="btn btn-success btn-sm py-0 tr-save">Save</button> ' +
-		'<button class="btn btn-outline-secondary btn-sm py-0 tr-cancel">Cancel</button>' +
+		'<button class="btn btn-ember btn-sm py-0 tr-save">Save</button> ' +
+		'<button class="btn btn-sm py-0 tr-cancel">Cancel</button>' +
 		'<div class="small text-muted mt-1 tr-note"></div>';
 	cell.innerHTML = '';
 	cell.appendChild(wrap);
@@ -1818,7 +1817,7 @@ syncEscortEnabled();
 document.getElementById('p_all').addEventListener('change', function() {
 	document.querySelectorAll('.p-pick').forEach(cb => { if (!cb.disabled) cb.checked = this.checked; });
 });
-document.getElementById('p_queue').addEventListener('click', function() {
+document.getElementById('p_queue').addEventListener('click', async function() {
 	const train = planTrainSettings();
 	const rows = [];
 	document.querySelectorAll('.p-pick').forEach(cb => {
@@ -1845,7 +1844,7 @@ document.getElementById('p_queue').addEventListener('click', function() {
 	});
 	const out = document.getElementById('p_result');
 	if (!rows.length) { out.innerHTML = '<span class="text-danger">Nothing selected.</span>'; return; }
-	if (!confirm('Queue ' + rows.length + ' command(s)? The bot sends them automatically.')) return;
+	if (!await ui.ask('Queue ' + rows.length + ' command' + (rows.length === 1 ? '' : 's') + '?', 'The bot sends them by itself at the right time.', 'Queue them')) return;
 	out.textContent = 'Queueing…';
 	fetch(appUrl('/app/attack/plan/queue'), {
 		method: 'POST', headers: {'Content-Type': 'application/json'},
@@ -1901,7 +1900,7 @@ function nobRenderView(targets) {
 	document.getElementById('nob_view').innerHTML = targets.map(function(t) {
 		if (t.error) return '<div class="p-2"><strong>' + t.target.join('|') + '</strong> &mdash; ' + nobEsc(t.error) + '</div>';
 		const rows = (t.commands || []).map(c =>
-			'<tr' + (c.free ? ' style="background:rgba(147,165,106,.12)"' : '') + '><td class="mono">' + nobTime(c.arrival_ms) + '</td>' +
+			'<tr' + (c.free ? ' style="background:var(--good-soft)"' : '') + '><td class="mono">' + nobTime(c.arrival_ms) + '</td>' +
 			'<td>' + (c.size === 'large' ? '<strong>clear</strong>' : c.size) + (c.noble ? ' &middot; <strong>noble</strong>' : '') + '</td>' +
 			'<td class="mono">' + nobGap(c.gap_ms) + '</td>' +
 			'<td>' + (c.free ? 'free to follow' : '') + '</td><td class="text-muted">' + nobEsc(c.label) + '</td></tr>').join('');
@@ -1962,9 +1961,9 @@ function nobRename(field, status) {
 		document.getElementById(status).textContent = d.ok ? 'Renamed ' + d.renamed + ' noble(s)' + (d.failed ? ', ' + d.failed + ' failed' : '') : (d.error || 'failed');
 	});
 }
-function nobQueue() {
+async function nobQueue() {
 	if (!NOB_ROWS.length) return;
-	if (!confirm('Queue ' + NOB_ROWS.length + ' noble(s) in the Scheduler?')) return;
+	if (!await ui.ask('Queue ' + NOB_ROWS.length + ' noble' + (NOB_ROWS.length === 1 ? '' : 's') + '?', 'The bot sends them by itself at the right time.', 'Queue them')) return;
 	fetch('/app/nobles/queue', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({
 		rows: NOB_ROWS, max_ms: +document.getElementById('nob_window').value || 40,
 		miss: document.getElementById('nob_miss').value,
@@ -2023,8 +2022,8 @@ function asPlan(withKeys) {
 			'</tbody></table>' : '<div class="p-2 text-muted">No village reaches these nobles in time with the allowed troops.</div>';
 	});
 }
-function asQueue() {
-	if (!AS_ROWS.length || !confirm('Queue ' + AS_ROWS.length + ' anti-snipe tries in the Scheduler?')) return;
+async function asQueue() {
+	if (!AS_ROWS.length || !await ui.ask('Queue ' + AS_ROWS.length + ' anti-snipe tries?', 'The bot sends them by itself at the right time.', 'Queue them')) return;
 	fetch('/app/antisnipe/queue', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({rows: AS_ROWS})})
 	.then(r => r.json()).then(function(d) {
 		const bad = (d.results || []).filter(x => !x.ok).map(x => x.error);
@@ -2130,8 +2129,8 @@ function nbMove(id, dir) {
 	fetch('/app/noble/move?id='+encodeURIComponent(id)+'&dir='+encodeURIComponent(dir))
 		.then(r => r.json()).then(() => { location.hash = '#noble'; location.reload(); });
 }
-function nbRemove(id) {
-	if (!confirm('Remove this noble job?')) return;
+async function nbRemove(id) {
+	if (!await ui.ask('Remove this noble job?', 'Nobles that are on their way go on.', 'Remove', true)) return;
 	fetch('/app/noble/remove?id='+encodeURIComponent(id))
 		.then(r => r.json()).then(() => { location.hash = '#noble'; location.reload(); });
 }

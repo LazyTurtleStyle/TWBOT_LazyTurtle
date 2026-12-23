@@ -1,21 +1,21 @@
 {% extends "shell.html" %}
 {% block title %}Events{% endblock %}
 
-{% from "_ui.html" import settings_block, about %}
+{% from "_ui.html" import settings_block, about, icon %}
 {% block content %}
 <style>
 	.ev-bar { height: 8px; border-radius: 4px; background: var(--surface-2);
 		border: 1px solid var(--line); overflow: hidden; margin-top: 6px; }
-	.ev-bar span { display: block; height: 100%; background: var(--ember); }
-	.ev-opt.best { color: var(--gold); font-weight: 600; }
+	.ev-bar span { display: block; height: 100%; background: var(--accent); }
+	.ev-opt.best { color: var(--value); font-weight: 600; }
 	.ev-log td, .ev-log th, .ev-rank td, .ev-rank th { padding: .3rem .55rem; }
 	.ev-scroll { max-height: 340px; overflow-y: auto; }
-	.ev-you { background: rgba(224,123,44,.10); }
+	.ev-you { background: var(--accent-soft); }
 	.ev-hist { cursor: pointer; }
-	.ev-hist:hover > td { background: rgba(255,255,255,.03); }
+	.ev-hist:hover > td { background: var(--hover); }
 	.ev-caret { display: inline-block; transition: transform .12s; color: var(--ink-faint); }
-	.ev-hist.open .ev-caret { transform: rotate(90deg); color: var(--ember); }
-	.ev-hist-detail > td { background: rgba(0,0,0,.18); }
+	.ev-hist.open .ev-caret { transform: rotate(90deg); color: var(--accent); }
+	.ev-hist-detail > td { background: var(--well); }
 </style>
 
 <div class="stackv">
@@ -182,7 +182,7 @@
 						<td>{{ (a.materials or [])|join(' + ') }}</td>
 						<td>{{ a.item }}</td>
 						<td>{% if a.new %}<span class="badge gold">new recipe</span> {% endif %}<span
-							class="faint" style="font-size:11px">{{ a.reason }}</span></td>
+							class="faint" style="font-size:var(--small)">{{ a.reason }}</span></td>
 						{% elif c.board %}
 						<td class="mono">{{ a.rolls|join(' + ') if a.rolls else '?' }}
 							<span class="faint">= {{ a.moved }}</span></td>
@@ -190,7 +190,7 @@
 						<td>
 							{%- if a.killed %}<span class="badge gold">dragon killed</span> {% endif %}
 							{%- for item in a['items'] or [] %}<span class="badge">{{ item }}</span> {% endfor %}
-							{%- for sq in a.squares or [] %}<span class="faint" style="font-size:11px">{{ sq }}</span> {% endfor %}</td>
+							{%- for sq in a.squares or [] %}<span class="faint" style="font-size:var(--small)">{{ sq }}</span> {% endfor %}</td>
 						{% else %}
 						<td>{{ a.option }}</td>
 						<td class="text-right mono">{{ a.reward|comma }}</td>
@@ -274,7 +274,7 @@
 					<tbody>
 					{% for t in c.craft.targets %}
 					<tr>
-						<td title="{{ t.text }}">{{ t.name }}<div class="faint" style="font-size:11px">{{ t.text|truncate(70) }}</div></td>
+						<td title="{{ t.text }}">{{ t.name }}<div class="faint" style="font-size:var(--small)">{{ t.text|truncate(70) }}</div></td>
 						<td class="text-right mono">{{ t.rares if t.rares is not none else '?' }}</td>
 						<td>{% if t.known %}<span class="badge gold">{{ t.known|join(' + ') }}</span>
 							{% elif t.guess %}<span class="faint">{{ t.guess|join(' + ') }}?</span>
@@ -379,11 +379,11 @@
 			<tbody>
 			{% for h in ev.history %}
 			<tr class="ev-hist" data-i="{{ loop.index0 }}" title="click for the detail">
-				<td><span class="ev-caret">&#9656;</span> {{ h.name }}</td>
+				<td><span class="ev-caret">{{ icon('right', 16) }}</span> {{ h.name }}</td>
 				<td class="faint">{{ h.first_seen|ts }}{% if h.finished_at %} &rarr; {{ h.finished_at|ts }}{% endif %}</td>
 				<td class="text-right mono">{{ h.totals.actions }}</td>
 				<td class="text-right mono">{% if h.board %}{{ h.totals.dragons }}
-					<span class="faint" style="font-size:11px">dragons</span>{%
+					<span class="faint" style="font-size:var(--small)">dragons</span>{%
 					else %}{{ h.totals.jackpots }}{% endif %}</td>
 				<td class="text-right mono">{{ h.totals.reward|comma }}</td>
 				<td class="text-right mono">{{ (h.luck * 100)|round(0)|int ~ '%' if h.luck else '—' }}</td>
@@ -393,24 +393,24 @@
 					<div class="d-flex flex-wrap" style="gap:1.6rem">
 						<div><span class="eyebrow">Earned</span>
 							<div class="mono gold">{{ h.totals.reward|comma }}</div>
-							<div class="faint" style="font-size:11px">{% if h.board %}over
+							<div class="faint" style="font-size:var(--small)">{% if h.board %}over
 								{{ h.totals.pips|comma }} spaces moved{% else %}against
 								{{ h.totals.expected|comma }} the choices were worth{% endif %}</div></div>
 						{% if h.other %}
 						<div><span class="eyebrow">{% if h.board %}Between the throws{% else %}Payouts &amp; hand-played{% endif %}</span>
 							<div class="mono">+{{ h.other|comma }}</div>
-							<div class="faint" style="font-size:11px">{% if h.board %}daily rewards, or
+							<div class="faint" style="font-size:var(--small)">{% if h.board %}daily rewards, or
 								throws you made yourself{% else %}daily race rewards, plus any cheers you
 								made yourself{% endif %}</div></div>
 						{% endif %}
 						{% if h.spent %}
 						<div><span class="eyebrow">Spent in the shop</span>
 							<div class="mono">&minus;{{ h.spent|comma }}</div>
-							<div class="faint" style="font-size:11px">what came back out as items</div></div>
+							<div class="faint" style="font-size:var(--small)">what came back out as items</div></div>
 						{% endif %}
 						<div><span class="eyebrow">Actions</span>
 							<div class="mono">{{ h.totals.actions }}</div>
-							<div class="faint" style="font-size:11px">{% if h.board %}{#
+							<div class="faint" style="font-size:var(--small)">{% if h.board %}{#
 								.items on a dict is the built-in method, which is always
 								truthy - subscript, do not attribute #}{{ h.totals['items'] }}
 								item{{ '' if h.totals['items'] == 1 else 's' }} won{% else %}{{
@@ -464,7 +464,7 @@
 					{% if rows %}
 					<div class="col-md-6">
 						<span class="eyebrow">{{ title }}</span>
-						<div class="faint" style="font-size:11px">as it stood when the bot last looked</div>
+						<div class="faint" style="font-size:var(--small)">as it stood when the bot last looked</div>
 						<table class="table table-sm mb-0 ev-rank">
 							<tbody>
 							{% for r in rows %}
@@ -496,7 +496,7 @@
 								<td>
 									{%- if a.killed %}<span class="badge gold">dragon killed</span> {% endif %}
 									{%- for item in a['items'] or [] %}<span class="badge">{{ item }}</span> {% endfor %}
-									{%- for sq in a.squares or [] %}<span class="faint" style="font-size:11px">{{ sq }}</span> {% endfor %}</td>
+									{%- for sq in a.squares or [] %}<span class="faint" style="font-size:var(--small)">{{ sq }}</span> {% endfor %}</td>
 								{% else %}
 								<td>option {{ a.option }}</td>
 								<td class="text-right mono">{{ a.reward|comma }}</td>

@@ -13,10 +13,10 @@
 <div class="situation critical">
 	<div>
 		{% if overview.summary.watchdog.poller_only %}
-		<div class="sit-state">&#9888; Captcha standing</div>
+		<div class="sit-state">Captcha standing</div>
 		<div class="sit-sub">A captcha has been blocking the incoming-attack check{% if overview.summary.watchdog.since %} since {{ overview.summary.watchdog.since|ago }}{% endif %}. <strong>Incoming attacks are not being detected</strong> until you solve it in a browser on the same session.</div>
 		{% else %}
-		<div class="sit-state">&#9888; Bot stalled</div>
+		<div class="sit-state">Bot stalled</div>
 		{% if overview.summary.watchdog.reason == 'captcha' %}
 		<div class="sit-sub">Blocked on a captcha prompt{% if overview.summary.watchdog.since %} since {{ overview.summary.watchdog.since|ago }}{% endif %}. Solve it in a browser on the same session and the bot resumes on its own within ~20s (no restart needed). <strong>Incoming attacks are not being detected</strong> until then. Background pollers are still running, which is why the process looks alive.</div>
 		{% else %}
@@ -108,14 +108,14 @@
 			<div class="panel-head"><h3>Villages that need attention</h3><a href="/villages">All {{ overview.villages|length }} villages</a></div>
 			{% for v in attention.villages %}<a class="lrow" href="/village?id={{ v.id }}">
 				<span>{{ v.name }}{% if v.location %} <span class="coord">{{ v.location[0] }}|{{ v.location[1] }}</span>{% endif %}
-					<small {% if v.attacked %}style="color:#ef6e62"{% endif %}>{{ v.why|join(', ')|capitalize }}</small></span>{{ icon('right', 18) }}</a>
+					<small {% if v.attacked %}style="color:var(--bad-text)"{% endif %}>{{ v.why|join(', ')|capitalize }}</small></span>{{ icon('right', 18) }}</a>
 			{% else %}<div class="lrow"><span>{{ 'No village needs you right now.' if overview.villages else 'No villages yet. They show up after the first round of the bot.' }}</span></div>{% endfor %}
 			{% if attention.more %}<a class="lrow" href="/villages"><span class="muted">And {{ attention.more }} more</span>{{ icon('right', 18) }}</a>{% endif %}
 		</div>
 		<div class="panel">
 			<div class="panel-head"><h3>Troops</h3>
 				{% if overview.summary.troops_partial %}
-				<span class="badge blood" title="The account-wide units overview could not be read in full, so the home/support/moving split is incomplete and Total is a lower bound.">partial reading</span>
+				<span class="badge ember" title="The account-wide units overview could not be read in full, so the home/support/moving split is incomplete and Total is a lower bound.">partial reading</span>
 				{% elif overview.summary.troops_age is not none %}
 				<span class="eyebrow" title="Age of the troop-location reading these four columns come from">all villages &middot; read {{ (overview.summary.troops_age // 60) }}m ago</span>
 				{% else %}
@@ -163,7 +163,7 @@
 							{% elif a.type == 'attack' %}<span class="badge ember">attack</span>
 							{% else %}<span class="badge dim">scout</span>{% endif %}
 							<span class="coord">{{ a.origin }} &rarr; {{ a.dest }}</span>
-							{% if a.loot_total %}<span style="color:var(--gold)">+{{ a.loot_total|comma }}</span>{% endif %}
+							{% if a.loot_total %}<span style="color:var(--value)">+{{ a.loot_total|comma }}</span>{% endif %}
 							{% if a.wall is not none %}<span class="sub">wall {{ a.wall }}</span>{% endif %}
 						</span>
 					</div>
@@ -180,10 +180,10 @@
 			<div class="panel-body">
 				<div class="flex between" style="align-items:flex-end">
 					<div><div class="mono" style="font-size:21px;line-height:1">{{ overview.summary.scavenging_runs }}</div><div class="sub faint">runs · last ~100 reports</div></div>
-					<div style="text-align:right"><div class="mono" style="font-size:21px;line-height:1;color:var(--gold)">{{ overview.summary.loot_recent|comma }}</div><div class="sub faint">recent loot</div></div>
+					<div style="text-align:right"><div class="mono" style="font-size:21px;line-height:1;color:var(--value)">{{ overview.summary.loot_recent|comma }}</div><div class="sub faint">recent loot</div></div>
 				</div>
 				<div class="flex between" style="margin-top:12px">
-					<span class="faint" style="font-size:12px">{{ overview.summary.scavenging_enabled }} of {{ overview.summary.villages }} village(s) scavenging</span>
+					<span class="faint" style="font-size:var(--small)">{{ overview.summary.scavenging_enabled }} of {{ overview.summary.villages }} village(s) scavenging</span>
 					<a class="btn btn-sm" href="/farms">Manage scavenging</a>
 				</div>
 			</div>
@@ -192,7 +192,7 @@
 		<div class="panel">
 			<div class="panel-head"><h3>Village groups</h3>
 				<div class="flex" style="gap:8px;align-items:center">
-					<span class="faint" style="font-size:12px" id="groups_status">{% if groups.pending %}refresh asked for, the bot is on it{%
+					<span class="faint" style="font-size:var(--small)" id="groups_status">{% if groups.pending %}refresh asked for, the bot is on it{%
 						elif groups.read_at %}{{ groups.count }} group(s), read {{ groups.read_at|ago }}{%
 						else %}not read yet{% endif %}</span>
 					<button class="btn btn-sm" id="groups_refresh_btn" onclick="refresh_groups()" {{ 'disabled' if groups.pending }}
@@ -204,7 +204,7 @@
 		<div class="panel">
 			<div class="panel-head"><h3>Flags</h3>
 				<div class="flex" style="gap:8px;align-items:center">
-					<span class="faint" style="font-size:12px" id="flags_status">{% if not flags.manage %}not managed by the bot{%
+					<span class="faint" style="font-size:var(--small)" id="flags_status">{% if not flags.manage %}not managed by the bot{%
 						elif flags.pending %}{{ 'recheck (all upgrades)' if flags.pending_full else 'apply' }} queued for the next cycle{%
 						elif flags.last_when %}last pass {{ flags.last_when|ago }}, {{ flags.last_moves }} change(s){%
 						else %}no pass yet{% endif %}</span>
@@ -267,10 +267,10 @@ function saveTag(commandId) {
 			if (!status) return;
 			if (!resp || !resp.ok) { status.textContent = 'Could not save tag'; return; }
 			var ig = resp.ingame || {};
-			if (ig.ok) status.textContent = 'Saved ✓ (renamed in-game)';
-			else if (ig.reason === 'no_endpoint_yet') status.textContent = 'Saved ✓ (renamed in the game once the bot has read the list of attacks)';
-			else if (ig.reason === 'no_session' || ig.error === 'session_invalid') status.textContent = 'Saved ✓ (in-game rename needs a fresh session)';
-			else status.textContent = 'Saved ✓';
+			if (ig.ok) status.textContent = 'Saved (renamed in-game)';
+			else if (ig.reason === 'no_endpoint_yet') status.textContent = 'Saved (renamed in the game once the bot has read the list of attacks)';
+			else if (ig.reason === 'no_session' || ig.error === 'session_invalid') status.textContent = 'Saved (in-game rename needs a fresh session)';
+			else status.textContent = 'Saved';
 		})
 		.fail(function() { if (status) status.textContent = 'Error saving tag'; });
 }

@@ -34,8 +34,8 @@
 	</div>
 	{% if am.pending_run or am.pending_refresh %}<div class="card-body py-2">
 		{% if am.pending_run or am.pending_refresh %}
-		<div class="small mt-2" style="color:var(--ember)">
-			&#9201; {{ 'Apply' if am.pending_run else 'Refresh' }} queued. It runs in the next round of the bot.
+		<div class="small mt-2" style="color:var(--accent)">
+			{{ 'Apply' if am.pending_run else 'Refresh' }} queued. It runs in the next round of the bot.
 		</div>
 		{% endif %}
 	</div>{% endif %}
@@ -118,7 +118,7 @@
 				{# The button is dead until the sjablonen have been read, so say so in
 				   the open rather than only in a tooltip nobody hovers. #}
 				{% if not s.templates %}
-				<small style="color:var(--ember)">No sjablonen read for this world yet &mdash;
+				<small style="color:var(--accent)">No sjablonen read for this world yet &mdash;
 					press <em>Refresh from game</em>, then reload once the bot has cycled</small>
 				{% endif %}
 				<button class="btn btn-sm am-add" data-section="{{ s.key }}"

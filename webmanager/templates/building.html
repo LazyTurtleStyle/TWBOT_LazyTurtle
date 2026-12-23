@@ -30,7 +30,7 @@
 			<tr>
 				<form method="post" action="/building" id="newtpl"></form>
 					<td><input type="text" class="form-control" name="new" form="newtpl" placeholder="Name of a new template" aria-label="Name of a new template"></td>
-					<td><input type="submit" class="btn btn-info btn-inline" name="add" form="newtpl" value="Add"></td>
+					<td><input type="submit" class="btn btn-ember" name="add" form="newtpl" value="Add"></td>
 			</tr>
 		</tbody>
 	</table>
@@ -39,8 +39,8 @@
 	<div class="col-lg-12">
 		<div class="d-flex align-items-center mt-3 mb-2">
 			<h2 style="font-size:20px">{{ selected }}</h2>
-			<a href="/building#templates" class="btn btn-sm btn-outline-secondary ml-3">&larr; All templates</a>
-			<button id="save_tpl" class="btn btn-sm btn-success ml-2">Save</button>
+			<a href="/building#templates" class="btn btn-sm ml-3">&larr; All templates</a>
+			<button id="save_tpl" class="btn btn-sm btn-ember ml-2">Save</button>
 			<button id="del_tpl" class="btn btn-sm btn-outline-danger ml-auto">Delete template</button>
 		</div>
 		<p class="text-muted">Steps run top to bottom. Reorder with the arrows; edit the building or target level inline. Saving takes effect on the next bot cycle.</p>
@@ -66,7 +66,7 @@
 						</select>
 					</td>
 					<td><input type="number" min="1" class="form-control form-control-sm" value="1" id="new_val_end"/></td>
-					<td><button id="add_row" type="button" class="btn btn-sm btn-success">Add row</button></td>
+					<td><button id="add_row" type="button" class="btn btn-sm btn-ember">Add row</button></td>
 				</tr>
 			</tfoot>
 		</table>
@@ -96,12 +96,12 @@
 	function rowHtml(building, level) {
 		return '<tr class="tpl-row">'
 			+ '<td class="text-nowrap">'
-			+ '<button class="btn btn-sm btn-light tpl-up" title="Move up">&uarr;</button> '
-			+ '<button class="btn btn-sm btn-light tpl-down" title="Move down">&darr;</button>'
+			+ '<button class="btn btn-sm tpl-up" title="Move up">&uarr;</button> '
+			+ '<button class="btn btn-sm tpl-down" title="Move down">&darr;</button>'
 			+ '</td>'
 			+ '<td>' + buildingSelect(building) + '</td>'
 			+ '<td><input type="number" min="1" class="form-control form-control-sm tpl-level" value="' + level + '"></td>'
-			+ '<td><button class="btn btn-sm btn-danger tpl-del">Delete</button></td>'
+			+ '<td><button class="btn btn-sm tpl-del">Delete</button></td>'
 			+ '</tr>';
 	}
 
@@ -143,8 +143,8 @@
 			}).done(function () { flashSaved(); });
 		});
 
-		$('#del_tpl').click(function () {
-			if (!confirm('Delete template ' + SELECTED + '? This cannot be undone.')) return;
+		$('#del_tpl').click(async function () {
+			if (!await ui.ask('Delete ' + SELECTED + '?', 'This cannot be undone. Villages that use it build or recruit nothing until you choose another.', 'Delete', true)) return;
 			$.ajax({
 				url: '/app/template/building/delete', method: 'POST',
 				contentType: 'application/json',

@@ -23,7 +23,7 @@
         <tr>
           <form method="post" action="/recruitment" id="newtpl"></form>
             <td><input type="text" class="form-control" name="new" form="newtpl" placeholder="Name of a new template" aria-label="Name of a new template"></td>
-            <td><input type="submit" class="btn btn-info btn-inline" name="add" form="newtpl" value="Add"></td>
+            <td><input type="submit" class="btn btn-ember" name="add" form="newtpl" value="Add"></td>
           </tr>
       </tbody>
     </table>
@@ -32,8 +32,8 @@
   <div class="col-lg-12">
     <div class="d-flex align-items-center mt-3 mb-2">
       <h2 style="font-size:20px">{{ selected }}</h2>
-      <a href="/recruitment#templates" class="btn btn-sm btn-outline-secondary ml-3">&larr; All templates</a>
-      <button id="save_tpl" class="btn btn-sm btn-success ml-2">Save</button>
+      <a href="/recruitment#templates" class="btn btn-sm ml-3">&larr; All templates</a>
+      <button id="save_tpl" class="btn btn-sm btn-ember ml-2">Save</button>
       <button id="del_tpl" class="btn btn-sm btn-outline-danger ml-auto">Delete template</button>
     </div>
     <p class="text-muted">Each stage unlocks when its gating <strong>building</strong> reaches the given
@@ -41,7 +41,7 @@
       upgrade levels. Saving takes effect on the next bot cycle.</p>
 
     <div id="stages"></div>
-    <button id="add_stage" type="button" class="btn btn-outline-success btn-sm mb-3">+ Add stage</button>
+    <button id="add_stage" type="button" class="btn btn-sm mb-3">+ Add stage</button>
     <div id="tpl-saved" class="alert alert-success py-1 px-3" style="display:none;">Saved, applies next bot cycle</div>
   </div>
   {% endif %}
@@ -77,7 +77,7 @@
     return '<tr class="' + cls + '">'
       + '<td><select class="form-control form-control-sm kv-unit">' + opts(UNITS, unitSel) + '</select></td>'
       + '<td><input type="number" ' + valAttrs + ' class="form-control form-control-sm kv-val" value="' + value + '"></td>'
-      + '<td><button class="btn btn-sm btn-danger kv-del" type="button">&times;</button></td>'
+      + '<td><button class="btn btn-sm kv-del" aria-label="Remove" type="button">&times;</button></td>'
       + '</tr>';
   }
 
@@ -97,19 +97,19 @@
       + '<select class="form-control form-control-sm stage-building" style="width:auto">' + opts(BUILDINGS, stage.building) + '</select>'
       + '<span>reaches level</span>'
       + '<input type="number" min="1" class="form-control form-control-sm stage-level" style="width:90px" value="' + (stage.level || 1) + '">'
-      + '<button class="btn btn-sm btn-light stage-up ml-auto" type="button" title="Move up">&uarr;</button>'
-      + '<button class="btn btn-sm btn-light stage-down" type="button" title="Move down">&darr;</button>'
+      + '<button class="btn btn-sm stage-up ml-auto" type="button" title="Move up">&uarr;</button>'
+      + '<button class="btn btn-sm stage-down" type="button" title="Move down">&darr;</button>'
       + '<button class="btn btn-sm btn-outline-danger stage-del" type="button">Remove stage</button>'
       + '</div>'
       + '<div class="card-body">'
       + '<div class="row"><div class="col-md-6">'
       + '<h6>Recruit (total troops to keep)</h6>'
       + '<table class="table table-sm mb-1"><tbody class="unit-body">' + unitRows + '</tbody></table>'
-      + '<button class="btn btn-sm btn-outline-success add-unit" type="button">+ Unit</button>'
+      + '<button class="btn btn-sm add-unit" type="button">+ Unit</button>'
       + '</div><div class="col-md-6">'
       + '<h6>Smith upgrades <span class="text-muted">(optional)</span></h6>'
       + '<table class="table table-sm mb-1"><tbody class="upg-body">' + upRows + '</tbody></table>'
-      + '<button class="btn btn-sm btn-outline-success add-upg" type="button">+ Upgrade</button>'
+      + '<button class="btn btn-sm add-upg" type="button">+ Upgrade</button>'
       + (extraKeys.length ? '<p class="text-muted small mt-2 mb-0">Other fields preserved on save: <code>' + extraKeys.join('</code>, <code>') + '</code></p>' : '')
       + '</div></div>'
       + '</div></div>';
@@ -174,8 +174,8 @@
       }).done(function () { flashSaved(); });
     });
 
-    $('#del_tpl').click(function () {
-      if (!confirm('Delete template ' + SELECTED + '? This cannot be undone.')) return;
+    $('#del_tpl').click(async function () {
+      if (!await ui.ask('Delete ' + SELECTED + '?', 'This cannot be undone. Villages that use it build or recruit nothing until you choose another.', 'Delete', true)) return;
       $.ajax({
         url: '/app/template/unit/delete', method: 'POST', contentType: 'application/json',
         data: JSON.stringify({ name: SELECTED })

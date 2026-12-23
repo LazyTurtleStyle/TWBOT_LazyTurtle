@@ -6,7 +6,7 @@
 <style>
 	/* Inline editors: sit flush in the table and read as badges until touched. */
 	.cell-edit {
-		font-family: var(--mono); font-size: 11px; padding: 2px 22px 2px 7px;
+		font-size: var(--small); padding: 2px 22px 2px 7px;
 		border-radius: 4px; border: 1px solid var(--line); background: var(--surface-2);
 		color: var(--ink-dim); max-width: 190px; cursor: pointer;
 		appearance: none; -webkit-appearance: none;
@@ -15,27 +15,28 @@
 		background-position: right 9px top 50%, right 5px top 50%;
 		background-size: 4px 4px, 4px 4px; background-repeat: no-repeat;
 	}
-	.cell-edit:hover { border-color: var(--ember-dim); color: var(--ink); }
-	.cell-edit:focus { outline: none; border-color: var(--ember); color: var(--ink); }
-	.cell-edit option { background: var(--surface-2); color: var(--ink); font-family: var(--mono); }
-	.cell-edit.is-override { color: var(--ember); border-color: rgba(224,123,44,.4); background-color: rgba(224,123,44,.1); }
+	input.cell-edit { background-image: none; padding-right: 9px; }
+	.cell-edit:hover { border-color: var(--accent-dim); color: var(--ink); }
+	.cell-edit:focus { outline: none; border-color: var(--accent); color: var(--ink); }
+	.cell-edit option { background: var(--surface-2); color: var(--ink); }
+	.cell-edit.is-override { color: var(--accent); border-color: var(--accent-dim); background-color: var(--accent-soft); }
 	.cell-edit.is-off { font-style: italic; }
 	.cell-toggle { cursor: pointer; }
-	.cell-toggle:hover { border-color: var(--ember-dim); }
+	.cell-toggle:hover { border-color: var(--accent-dim); }
 	.is-dirty, .cell-toggle.is-dirty {
-		border-color: var(--ember) !important;
-		box-shadow: 0 0 0 2px rgba(224,123,44,.18);
+		border-color: var(--accent) !important;
+		box-shadow: 0 0 0 2px var(--accent-soft);
 	}
 	.edit-bar { display: flex; align-items: center; gap: 8px; }
-	.edit-bar .faint { font-size: 12px; }
+	.edit-bar .faint { font-size: var(--small); }
 	.group-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
-	.group-bar label { font-size: 12px; color: var(--ink-faint); margin: 0; }
-	.group-bar .faint { font-size: 12px; }
+	.group-bar label { font-size: var(--small); color: var(--ink-faint); margin: 0; }
+	.group-bar .faint { font-size: var(--small); }
 	/* A filtered-away row with an unsaved edit in it would otherwise be a
 	   change about to be saved that cannot be seen. */
-	.group-bar .warn { font-size: 12px; color: var(--ember); }
+	.group-bar .warn { font-size: var(--small); color: var(--accent); }
 	.bulk-row th { padding-top: 4px; padding-bottom: 8px; font-weight: normal; }
-	.bulk-row .faint { font-size: 11px; }
+	.bulk-row .faint { font-size: var(--small); }
 </style>
 
 <ul class="nav nav-tabs" id="v-tabs">
@@ -57,12 +58,12 @@
 			<button id="save_changes" class="btn btn-ember btn-sm disabled">Save</button>
 		</div>
 	</div>
-	<div class="faint" style="font-size:12px;margin-top:-4px">
+	<div class="faint" style="font-size:var(--small);margin-top:-4px">
 		{{ overrides.summary }} Changes in this table are saved when you press Save.
 	</div>
 
 	{% if not overrides.scavenge_global or not overrides.farm_global %}
-	<div class="faint" style="font-size:12px;margin-top:6px;color:var(--ember)">
+	<div class="faint" style="font-size:var(--small);margin-top:6px;color:var(--accent)">
 		{% set off = [] %}
 		{% if not overrides.scavenge_global %}{% set _ = off.append('Scavenging') %}{% endif %}
 		{% if not overrides.farm_global %}{% set _ = off.append('Farming') %}{% endif %}
@@ -88,7 +89,7 @@
 	{% endif %}
 
 	<div class="panel" style="box-shadow:none;margin-top:10px">
-		<table class="tw">
+		<table class="tw cards">
 			<thead>
 				<tr>
 					<th>Village</th>
@@ -147,7 +148,7 @@
 			</thead>
 			<tbody>
 				{% for row in overrides.rows %}
-				<tr{% if row.overrides %} class="alert"{% endif %} data-village-row="{{ row.id }}"
+				<tr data-village-row="{{ row.id }}"
 					data-groups="{{ row.groups|join(',') }}"
 					data-search="{{ ((row.name or '') ~ ' ' ~ (row.coord or ''))|lower }}">
 					<td>

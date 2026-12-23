@@ -2,7 +2,7 @@
 		<div class="panel">
 			<div class="panel-body" style="padding:0">
 				<table class="tw">
-					<thead><tr><th>Village</th><th class="num">Points</th><th>Resources <span class="faint">/ storage</span></th><th>HQ queue <span class="faint">in game</span></th><th>Status</th></tr></thead>
+					<thead><tr><th>Village</th><th class="num">Points</th><th>Resources</th><th>Building now</th><th>Status</th></tr></thead>
 					<tbody>
 					{% for v in overview.villages %}
 						{% set is_inc = v.id|string in (overview.active_incoming|map(attribute='id')|map('string')|list) %}
@@ -43,13 +43,13 @@
 								{% else %}<span class="badge moss">clear</span>{% endif %}</td>
 						</tr>
 					{% else %}
-						<tr><td colspan="5" class="muted">No managed villages yet.</td></tr>
+						<tr><td colspan="5" class="muted">No villages yet. They show up after the first round of the bot.</td></tr>
 					{% endfor %}
 					</tbody>
 				</table>
 			</div>
 			<div class="panel-head" style="border-top:1px solid var(--line-soft);border-bottom:0">
-				<span class="faint" style="font-size:12px">Stored, all villages:
+				<span class="faint" style="font-size:var(--small)">Stored, all villages:
 					{% for key, label in [('wood','Wood'), ('stone','Clay'), ('iron','Iron')] %}
 					<span class="res" title="{{ label }}: {{ overview.summary.resources[key]|comma }}">
 						<img src="/static/images/{{ key }}.png" alt="{{ label }}">

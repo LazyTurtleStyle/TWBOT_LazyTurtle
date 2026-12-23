@@ -6,25 +6,25 @@
 <style>
 	.mk-table td, .mk-table th { padding: .3rem .55rem; vertical-align: middle; }
 	.mk-scroll { max-height: 620px; overflow-y: auto; }
-	.mk-res { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono, monospace); font-size: 12px; }
+	.mk-res { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: var(--small); }
 	.mk-res img { width: 13px; height: 13px; }
-	.mk-spare { color: var(--moss); font-weight: 600; }
-	.mk-short { color: var(--blood); font-weight: 600; }
-	.mk-fill { color: var(--ink-faint); font-size: 11px; margin-left: 2px; }
-	.mk-tag { font-size: 10px; letter-spacing: .02em; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--ink-dim); }
-	.mk-tag.spare { border-color: var(--moss); color: var(--moss); }
-	.mk-tag.short { border-color: var(--blood); color: var(--blood); }
+	.mk-spare { color: var(--good); font-weight: 600; }
+	.mk-short { color: var(--note); font-weight: 600; }
+	.mk-fill { color: var(--ink-faint); font-size: var(--small); margin-left: 2px; }
+	.mk-tag { font-size: var(--small); padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--ink-dim); }
+	.mk-tag.spare { border-color: var(--good); color: var(--good); }
+	.mk-tag.short { border-color: var(--note-line); color: var(--note); }
 	.pm-set label { margin-bottom: 0; }
 	.pm-set .row-line { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-bottom: .55rem; }
 	.pm-set input[type=number] { width: 78px !important; display: inline-block; padding: 1px 6px; }
 	.pm-chart { width: 100%; height: 260px; position: relative; }
 	.pm-chart svg { width: 100%; height: 100%; display: block; }
-	.pm-tip { position: absolute; pointer-events: none; background: var(--surface-2, #2a251d); border: 1px solid var(--line);
-		border-radius: 6px; padding: 6px 8px; font-size: 12px; color: var(--ink); display: none; white-space: nowrap; z-index: 5; }
-	.pm-legend { display: flex; gap: 1rem; font-size: 12px; color: var(--ink-dim); flex-wrap: wrap; }
+	.pm-tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--line);
+		border-radius: 6px; padding: 6px 8px; font-size: var(--small); color: var(--ink); display: none; white-space: nowrap; z-index: 5; }
+	.pm-legend { display: flex; gap: 1rem; font-size: var(--small); color: var(--ink-dim); flex-wrap: wrap; }
 	.pm-legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
 	.pm-full { color: var(--ink-faint); }
-	.pm-open { color: var(--moss); font-weight: 600; }
+	.pm-open { color: var(--good); font-weight: 600; }
 </style>
 
 <ul class="nav nav-tabs mb-3" id="mk-tabs">
@@ -355,9 +355,9 @@ function pmCheckNow() {
 	var box = document.getElementById('pm-chart');
 	if (!box || HIST.length < 2) return;
 	var SERIES = [
-		{key: 'wood', name: 'Wood', color: '#3987e5'},
-		{key: 'stone', name: 'Clay', color: '#d95926'},
-		{key: 'iron', name: 'Iron', color: '#199e70'}
+		{key: 'wood', name: 'Wood', color: 'var(--wood)'},
+		{key: 'stone', name: 'Clay', color: 'var(--clay)'},
+		{key: 'iron', name: 'Iron', color: 'var(--iron)'}
 	];
 	var legend = document.getElementById('pm-legend');
 	legend.innerHTML = SERIES.map(function (s) {
@@ -393,13 +393,13 @@ function pmCheckNow() {
 		for (var i = 0; i <= 4; i++) {
 			var v = lo + (hi - lo) * i / 4, y = Y(v);
 			svg.appendChild(el('line', {x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: 'var(--line-soft)', 'stroke-width': 1}));
-			var tx = el('text', {x: m.l - 6, y: y + 4, 'text-anchor': 'end', fill: 'var(--ink-faint)', 'font-size': 11});
+			var tx = el('text', {x: m.l - 6, y: y + 4, 'text-anchor': 'end', fill: 'var(--ink-faint)', 'font-size': 13});
 			tx.textContent = Math.round(v); svg.appendChild(tx);
 		}
 		for (var j = 0; j <= 3; j++) {
 			var ts = t0 + (t1 - t0) * j / 3, x = X(ts);
 			var lb = el('text', {x: x, y: H - 6, 'text-anchor': j === 0 ? 'start' : (j === 3 ? 'end' : 'middle'),
-				fill: 'var(--ink-faint)', 'font-size': 11});
+				fill: 'var(--ink-faint)', 'font-size': 13});
 			lb.textContent = fmtTime(ts); svg.appendChild(lb);
 		}
 		var ends = [];
@@ -423,7 +423,7 @@ function pmCheckNow() {
 		ends.sort(function (a, b) { return a.y - b.y; });
 		for (var k = 1; k < ends.length; k++) if (ends[k].y - ends[k - 1].y < 13) ends[k].y = ends[k - 1].y + 13;
 		ends.forEach(function (e) {
-			var t = el('text', {x: W - m.r + 6, y: e.y + 4, fill: 'var(--ink-dim)', 'font-size': 11});
+			var t = el('text', {x: W - m.r + 6, y: e.y + 4, fill: 'var(--ink-dim)', 'font-size': 13});
 			t.textContent = e.s.name + ' ' + e.v; svg.appendChild(t);
 		});
 		var cross = el('line', {y1: m.t, y2: H - m.b, stroke: 'var(--ink-faint)', 'stroke-width': 1,
@@ -442,7 +442,7 @@ function pmCheckNow() {
 				var room = best.room[s.key];
 				return '<div><i style="display:inline-block;width:10px;height:3px;background:' + s.color
 					+ ';vertical-align:middle;margin-right:5px"></i>' + s.name + ' <b>' + best.koers[s.key] + '</b> '
-					+ (room > 0 ? '<span style="color:var(--moss)">' + Math.round(room / 1000) + 'k room</span>'
+					+ (room > 0 ? '<span style="color:var(--good)">' + Math.round(room / 1000) + 'k room</span>'
 						: '<span style="color:var(--ink-faint)">full</span>') + '</div>';
 			}).join('');
 			tip.style.display = 'block';

@@ -8,7 +8,7 @@
 	.bal-scroll { max-height: 440px; overflow-y: auto; }
 	.bal-res { display: inline-flex; align-items: center; gap: 3px; margin-right: .5rem; }
 	.bal-res img { width: 13px; height: 13px; }
-	.bal-res .rv { font-family: var(--mono, monospace); font-size: 12px; }
+	.bal-res .rv { font-family: var(--mono); font-size: var(--small); }
 	.bal-set dt { font-weight: 500; }
 	.bal-set dd { margin-bottom: .35rem; color: var(--ink-dim); }
 </style>
@@ -88,7 +88,7 @@
 				</table>
 			</div>
 			{% else %}
-			<div class="card-body py-2 small text-muted">Nothing has been sent yet.</div>
+			<div class="card-body py-2 small text-muted">Nothing sent yet. Once balancing is on, you see here which village sent what.</div>
 			{% endif %}
 		</div>
 	</div>
@@ -115,7 +115,7 @@
 				</table>
 			</div>
 			{% else %}
-			<div class="card-body py-2 small text-muted">Nothing has been delivered yet.</div>
+			<div class="card-body py-2 small text-muted">Nothing delivered yet. Once balancing is on, you see here which villages were fed.</div>
 			{% endif %}
 		</div>
 	</div>

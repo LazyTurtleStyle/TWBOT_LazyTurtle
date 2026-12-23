@@ -72,10 +72,10 @@
 				</div>
 			</div>
 			<div class="form-group col-auto mb-1">
-				<button class="btn btn-sm btn-outline-secondary" onclick="dcLoad()">Find them</button>
+				<button class="btn btn-sm" onclick="dcLoad()">Find them</button>
 			</div>
 			<div class="form-group col-auto mb-1">
-				<button class="btn btn-sm btn-warning" id="dc-write-all" onclick="dcQueue()" disabled
+				<button class="btn btn-sm btn-ember" id="dc-write-all" onclick="dcQueue()" disabled
 					title="the bot writes the villages in this list on its next cycle">Let the bot write these</button>
 			</div>
 			<div class="form-group col mb-1"><small id="dc-note" class="text-muted"></small></div>
@@ -84,7 +84,7 @@
 			what the village is, what became of its clear, and the day it is probably back. Writing keeps whatever
 			the note already says; only an older line written here is replaced, so a village whose clear came back
 			carries one line, not its history. Past the rebuild date the only way to know is to look - the
-			&#128269; button opens the rally point aimed at it.</small>
+			Scout button opens the rally point aimed at it.</small>
 	</div>
 </div>
 
@@ -250,7 +250,7 @@ function dcRender() {
 				(r.target_held ? '' : ' <span class="text-warning">(since lost)</span>') + '</small></td>' +
 			'<td class="small text-nowrap">' + dcBackBy(r) + '</td>' +
 			'<td class="small dc-note" id="dc-note-' + i + '"><span class="text-muted mono">' + esc(dcLine(r)) + '</span></td>' +
-			'<td class="text-right text-nowrap">' + dcScout(r) + ' <button class="btn btn-sm btn-outline-warning py-0" ' +
+			'<td class="text-right text-nowrap">' + dcScout(r) + ' <button class="btn btn-sm py-0" ' +
 				'id="dc-btn-' + i + '" onclick="dcWrite(' + i + ')">note it</button></td></tr>';
 	}).join('');
 }
@@ -275,8 +275,8 @@ function dcScout(r) {
 	if (!DC_GAME || !DC_HOME) return '';
 	const url = DC_GAME + '/game.php?village=' + encodeURIComponent(DC_HOME) +
 		'&screen=place&target=' + encodeURIComponent(r.village_id);
-	return '<a class="btn btn-sm btn-outline-secondary py-0" target="_blank" rel="noopener" href="' + esc(url) +
-		'" title="open the rally point aimed at this village, to scout whether it is back">&#128269;</a>';
+	return '<a class="btn btn-sm py-0" target="_blank" rel="noopener" href="' + esc(url) +
+		'" title="open the rally point aimed at this village, to scout whether it is back">Scout</a>';
 }
 
 function dcWrite(i) {
@@ -301,7 +301,7 @@ function dcWrite(i) {
 			if (res.coords && !row.coords) { row.coords = res.coords; }
 			cell.innerHTML = res.skipped
 				? '<span class="text-muted">already noted</span>'
-				: '<span class="text-success">✓ ' + esc(dcLine(row)) + '</span>';
+				: '<span class="text-success">' + esc(dcLine(row)) + '</span>';
 			if (button) button.textContent = 'again';
 			if (button) button.disabled = false;
 			return true;

@@ -58,10 +58,10 @@
                   <option value="pause_attacked">Scavenge, pause when attacked</option>
                   <option value="always">Scavenge, even when attacked</option>
                 </select>
-                <button class="btn btn-sm btn-outline-success py-0" id="scav-group-add">Add</button>
+                <button class="btn btn-sm py-0" id="scav-group-add">Add</button>
               </div>
               {% elif not sc.village_groups and not sc.group_policy_rows %}
-              <span class="text-muted">No in-game village groups found, create manual/dynamic groups in TribalWars first; the incoming tracker picks them up within the hour.</span>
+              <span class="text-muted">No village groups found. Make a group in the game first, the bot finds it within an hour.</span>
               {% endif %}
 {% endset %}
 <div id="pane-scavenge" style="display:none"><div class="stackv">
@@ -86,7 +86,7 @@
               <td>{% if v.gather_night_consolidate %}<span class="badge badge-success">on</span>{% else %}<span class="badge badge-secondary">off</span>{% endif %}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="text-muted">No villages yet.</td></tr>
+            <tr><td colspan="6" class="text-muted">No villages yet. They show up after the first round of the bot.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -123,7 +123,7 @@
 <div class="card config-card">
   <div class="card-header">Villages you attack again and again</div>
   <div class="card-body p-0">
-    <table class="table table-sm table-striped mb-0">
+    <table data-lead="1" class="table table-sm table-striped mb-0">
       <thead><tr>
         <th>Status</th><th>Target</th><th>From</th><th>Troops</th>
         <th>How often</th><th>Next</th><th>Economy</th><th>Last report</th><th>Totals</th><th></th>
@@ -260,7 +260,7 @@
                 {% else %}<span class="badge badge-info">awaiting report</span>{% endif %}</td>
             </tr>
             {% else %}
-            <tr><td colspan="6" class="text-muted">Nothing shaped yet.</td></tr>
+            <tr><td colspan="6" class="text-muted">No walls broken yet. The bot starts when a report shows a wall above your level and there are rams and axes at home.</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -375,7 +375,7 @@
     var run = Math.round(est.hourly_total * (parseInt($('#pf-interval').val(), 10) || 60) / 60);
     var html = '~<strong>' + est.hourly_total.toLocaleString() + '</strong>/h &middot; one run &asymp; ' +
       run.toLocaleString() + ' res &middot; send <strong>&ge;' + est.suggested_light + ' lc</strong> ' +
-      '<button type="button" class="btn btn-sm btn-outline-primary py-0" onclick="pfUseSuggestion(' +
+      '<button type="button" class="btn btn-sm py-0" onclick="pfUseSuggestion(' +
       est.suggested_light + ')">use</button>';
     if (est.est_now_total !== null && est.est_now_total !== undefined) {
       html += '<span class="text-muted d-block">&asymp;' + est.est_now_total.toLocaleString() +

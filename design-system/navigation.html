@@ -1,19 +1,10 @@
-<!-- @dsCard group="Navigation" name="Sidebar & bot status" -->
+<!-- @dsCard group="Navigation" name="Top bar, menu and tabs" -->
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head>
-<body>
-	<div class="nav-demo">
-		<div class="nav-group"><span class="eyebrow">Overview</span></div>
-		<a class="nav-item active"><span class="ico">&#9670;</span>Overview</a>
-		<div class="nav-group"><span class="eyebrow">Operations</span></div>
-		<a class="nav-item"><span class="ico">&#9876;</span>Attack</a>
-		<a class="nav-item"><span class="ico">&#128737;</span>Defense</a>
-		<a class="nav-item"><span class="ico">&#8982;</span>Farms &amp; scavenging</a>
-		<div class="nav-group"><span class="eyebrow">Automation</span></div>
-		<a class="nav-item"><span class="ico">&#9873;</span>Flags</a>
-		<div class="bot-status">
-			<span class="pulse on"></span>
-			<span class="label">Bot <b>online</b><br><span class="faint">nl99</span></span>
-		</div>
-	</div>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Top bar, menu and tabs</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css"></head>
+<body style="padding:24px"><div class="stack" style="max-width:760px">
+<header class="tb" style="position:static"><div><a class="brand-name" href="#">TWB</a><button><i class="dot good"></i>Bot running</button><a href="#"><i class="dot bad"></i>Session expired</a></div></header>
+<nav class="side" style="position:static;width:226px"><h2>Daily</h2><a class="on" href="#"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0M12 18l4-6"/></svg>Overview</a><a href="#"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6z"/></svg>Defense</a><a href="#"><svg class="ic" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M12 13c-3 0-5-2-5-4 3 0 5 2 5 4zM12 13c3 0 5-2 5-4-3 0-5 2-5 4z"/></svg>Farms &amp; scavenging</a></nav>
+<ul class="nav nav-tabs"><li><a class="nav-link active" href="#">Farming</a></li><li><a class="nav-link" href="#">Scavenging</a></li><li><a class="nav-link" href="#">Player farms</a></li></ul>
+</div></body></html>

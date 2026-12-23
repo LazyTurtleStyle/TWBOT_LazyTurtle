@@ -6,33 +6,38 @@
 <style>
 	.def-table th, .def-table td { padding: .4rem .6rem; vertical-align: middle; }
 	.coord { font-variant-numeric: tabular-nums; }
-	.unit-chip { display: inline-block; font-size: .78rem; margin-right: .35rem; white-space: nowrap; }
+	.unit-chip { display: inline-block; font-size: var(--small); margin-right: .35rem; white-space: nowrap; }
 	.ms { font-variant-numeric: tabular-nums; }
 	.ms small { opacity: .65; }
-	.snipe-log { max-height: 9rem; overflow-y: auto; font-size: .75rem; white-space: pre-line; }
+	.snipe-log { max-height: 9rem; overflow-y: auto; font-size: var(--small); white-space: pre-line; }
 	.def-filters { display: inline-flex; align-items: center; gap: .4rem; }
-	.def-filters .form-control-sm { font-size: .78rem; }
-	.inc-list { font-size: .72rem; line-height: 1.5; max-height: 14rem; overflow-y: auto; }
-	.inc-list .badge { font-size: .62rem; }
+	.def-filters .form-control-sm { font-size: var(--small); }
+	.inc-list { font-size: var(--small); line-height: 1.5; max-height: 14rem; overflow-y: auto; }
+	.inc-list .badge { font-size: var(--small); }
 	/* One command per line, columns lining up down the list so a village taking
 	   nine of them still reads as a list rather than a paragraph. */
-	.inc-row { display: grid; grid-template-columns: 4.2rem 11rem 5.5rem auto;
+	.inc-row { display: grid; grid-template-columns: 4.5rem minmax(6rem, 10rem) minmax(4rem, 6rem) auto;
 		align-items: center; gap: .3rem; padding: .1rem 0; }
 	.inc-row .inc-player { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.inc-row .tag-cell { flex-wrap: nowrap; }
-	.inc-row .tag-cell input { width: 4.6rem; }
+	.inc-row .tag-cell input { width: 6rem; flex: none; flex: none; }
 	.inc-row .tag-status { flex-basis: auto; margin-left: .25rem; white-space: nowrap; }
 	.sn-unit-edit { white-space: nowrap; margin-right: .5rem; }
-	.sn-unit-edit input { width: 4.6rem; font-size: .72rem; padding: 0 .2rem; margin-left: .15rem;
-		background: var(--surface-2, #241d17); color: inherit; border: 1px solid var(--line, #3a2f26);
+	.sn-unit-edit input { width: 4.6rem; font-size: var(--small); padding: 0 .2rem; margin-left: .15rem;
+		background: var(--surface-2); color: inherit; border: 1px solid var(--line);
 		border-radius: 3px; }
 	/* The one box that must not be emptied is marked, not just validated. */
-	.sn-unit-edit.paced input { border-color: var(--ember, #e07b2c); }
+	.sn-unit-edit.paced input { border-color: var(--accent); }
 	.tag-cell { display: flex; align-items: center; gap: .25rem; flex-wrap: wrap; }
-	.tag-cell input { width: 5.5rem; font-size: .72rem; padding: 0 .25rem; }
-	.tag-cell .btn { font-size: .68rem; }
-	.tag-cell .tag-status { flex-basis: 100%; font-size: .66rem; }
-	#csnipe-form label, #csnipe-test-form label { font-size: .8rem; margin-bottom: .1rem; }
+	.tag-cell input { width: 6rem; flex: none; font-size: var(--small); padding: 0 .25rem; }
+	.tag-cell .btn { font-size: var(--small); }
+	.tag-cell .tag-status { flex-basis: 100%; font-size: var(--small); }
+	@media (max-width: 860px) {
+		.inc-list { max-height: none; width: 100%; }
+		.inc-row { grid-template-columns: 4.6rem 1fr; padding: 10px 0; border-top: 1px solid var(--line); text-align: left; }
+		.inc-row .tag-cell { grid-column: 1 / -1; flex-wrap: wrap; } .inc-row .tag-cell input { flex: 1; }
+	}
+	#csnipe-form label, #csnipe-test-form label { font-size: var(--small); margin-bottom: .1rem; }
 	#csnipe-form .unit-input, #csnipe-test-form .unit-input { max-width: 7rem; }
 	/* A village nothing can reach in time from is noise between the ones that
 	   can - but it is only out of reach for this landing, so it is folded away
@@ -41,28 +46,28 @@
 	/* An option already armed against this incoming stays listed - a village can
 	   send a second wave - but it reads as spent rather than as a fresh choice. */
 	#sn-launch-table tr.sn-armed { opacity: .72; }
-	#sn-launch-table tr.sn-armed td:first-child { box-shadow: inset 2px 0 0 var(--ok, #4f9d69); }
+	#sn-launch-table tr.sn-armed td:first-child { box-shadow: inset 2px 0 0 var(--good); }
 	/* The c-snipe explainer: a definition list reads as "field -> what to type",
 	   which is the shape of the question, and stays compact on one screen. */
 	.cs-explain dl { display: grid; grid-template-columns: max-content 1fr;
 		gap: .1rem .75rem; margin: 0; }
-	.cs-explain dt { font-weight: 600; color: var(--ink, inherit); white-space: nowrap; }
+	.cs-explain dt { font-weight: 600; color: var(--ink); white-space: nowrap; }
 	.cs-explain dd { margin: 0; }
 	.cs-gap-strip { display: flex; flex-wrap: wrap; gap: .35rem; }
-	.cs-gap { border: 1px solid var(--line, #3a2f26); background: var(--surface-2, #241d17);
-		color: inherit; font-size: .72rem; line-height: 1.15; padding: .2rem .45rem; }
+	.cs-gap { border: 1px solid var(--line); background: var(--surface-2);
+		color: inherit; font-size: var(--small); line-height: 1.15; padding: .2rem .45rem; }
 	.cs-gap small { opacity: .65; }
-	.cs-gap.active { border-color: var(--ember, #e07b2c); box-shadow: inset 0 0 0 1px var(--ember, #e07b2c); }
+	.cs-gap.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 	/* Tight enough that the engine's own +30-90ms spread decides it, so it is
 	   marked rather than presented as an equal choice. */
 	.cs-gap-tight { border-style: dashed; }
-	.cs-gap-tight small { color: var(--warn, #d8a657); opacity: .9; }
+	.cs-gap-tight small { color: var(--note); opacity: .9; }
 	.cs-target-strip { display: flex; flex-wrap: wrap; gap: .35rem; }
-	.cs-target { border: 1px solid var(--line, #3a2f26); background: var(--surface-2, #241d17);
-		color: inherit; font-size: .72rem; line-height: 1.15; padding: .2rem .45rem; text-align: left; }
+	.cs-target { border: 1px solid var(--line); background: var(--surface-2);
+		color: inherit; font-size: var(--small); line-height: 1.15; padding: .2rem .45rem; text-align: left; }
 	.cs-target small { opacity: .65; }
-	.cs-target.active { border-color: var(--ember, #e07b2c); box-shadow: inset 0 0 0 1px var(--ember, #e07b2c); }
-	.cs-kind { font-size: .72rem; padding: 0 .25rem; height: auto; }
+	.cs-target.active { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+	.cs-kind { font-size: var(--small); padding: 0 .25rem; height: auto; }
 </style>
 
 {% macro snipe_rows(snipes, empty_text) %}
@@ -170,17 +175,17 @@
 	<li class="nav-item"><a class="nav-link" href="#village" data-pane="village">Village
 		{% if defense.under_attack_count %}<span class="badge badge-danger">{{ defense.under_attack_count }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#csnipe" data-pane="csnipe">C-snipe
-		{% if csnipe.active_count %}<span class="badge badge-danger">{{ csnipe.active_count }}</span>{% endif %}</a></li>
+		{% if csnipe.active_count %}<span class="badge badge-warning">{{ csnipe.active_count }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#csnipetest" data-pane="csnipetest">C-snipe test
 		<span class="badge badge-warning">alpha</span>
 		{% if csnipe.test_active_count %}<span class="badge badge-info">{{ csnipe.test_active_count }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#snipe" data-pane="snipe">Snipe
-		{% if snipe.active_count %}<span class="badge badge-danger">{{ snipe.active_count }}</span>{% endif %}</a></li>
+		{% if snipe.active_count %}<span class="badge badge-warning">{{ snipe.active_count }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#tribesnipe" data-pane="tribesnipe">Tribe snipe
 		<span class="badge badge-warning">alpha</span>
 		{% if snipe.tribe_targets %}<span class="badge badge-info">{{ snipe.tribe_targets|length }}</span>{% endif %}</a></li>
 	<li class="nav-item"><a class="nav-link" href="#dodge" data-pane="dodge">Dodge
-		{% if dodge.active_count %}<span class="badge badge-{{ 'danger' if dodge.out_count else 'info' }}">{{ dodge.active_count }}</span>{% endif %}</a></li>
+		{% if dodge.active_count %}<span class="badge badge-warning">{{ dodge.active_count }}</span>{% endif %}</a></li>
 </ul>
 
 <div id="pane-overview">
@@ -259,7 +264,7 @@
 					<td class="text-right">{{ v.points|comma if v.points else '—' }}</td>
 					<td>
 						{% if v.incoming %}
-							<span class="badge badge-danger">&#9888; under attack</span>
+							<span class="badge badge-danger">under attack</span>
 							{% if v.soonest_arrival %}
 							<small class="d-block text-danger">lands in
 								<span class="def-eta" data-arrival="{{ v.soonest_arrival }}">…</span></small>
@@ -278,17 +283,17 @@
 							<div class="inc-row">
 								<span class="def-eta" data-arrival="{{ (defense.now or 0) + c.eta }}">…</span>
 								{% if c.game_label %}<span class="badge badge-secondary" title="{{ c.game_label }}">{{ c.game_label|truncate(22, True, '…') }}</span>{% endif %}
-								{% if c.tag_warning %}<span class="badge badge-danger" title="{{ c.tag_warning.text }}">&#9888; {{ 'noble' if c.tag_warning.possible == ['snob'] else 'wrong tag' }}</span>{% endif %}
+								{% if c.tag_warning %}<span class="badge badge-danger" title="{{ c.tag_warning.text }}">{{ 'noble' if c.tag_warning.possible == ['snob'] else 'wrong tag' }}</span>{% endif %}
 								<span class="text-muted inc-player">{{ c.player_name }}</span>
 								<span class="tag-cell">
 									<input id="vtag-{{ c.command_id }}" class="form-control form-control-sm"
 										value="{{ c.tag_auto or '' }}" placeholder="tag">
 									{% if c.tag_auto %}
-									<button class="btn btn-sm btn-outline-warning py-0"
+									<button class="btn btn-sm py-0"
 										title="tag it as {{ c.tag_auto }} - the slowest unit still consistent with the flight time"
 										onclick="voTag('{{ c.command_id }}','{{ c.tag_auto }}')">{{ c.tag_auto }}</button>
 									{% endif %}
-									<button class="btn btn-sm btn-outline-secondary py-0"
+									<button class="btn btn-sm py-0"
 										onclick="voTag('{{ c.command_id }}')">save</button>
 									<span class="tag-status small text-muted" id="vtagst-{{ c.command_id }}"></span>
 								</span>
@@ -314,7 +319,7 @@
 					</td>
 				</tr>
 				{% else %}
-				<tr><td colspan="5" class="text-muted">No managed villages.</td></tr>
+				<tr><td colspan="5" class="text-muted">No villages yet. They show up after the first round of the bot.</td></tr>
 				{% endfor %}
 			</tbody>
 		</table>
@@ -332,7 +337,7 @@
 			{% set any = true %}
 			{% endif %}
 		{% endfor %}
-		{% if not defense.total_def_sum %}<span class="text-muted">No defensive troops at home.</span>{% endif %}
+		{% if not defense.total_def_sum %}<span class="text-muted">No defensive troops at home right now.</span>{% endif %}
 	</div>
 </div>
 <div class="mt-3">{{ settings_block('incoming', defense.total_incoming ~ ' attacks on the way.') }}</div>
@@ -418,13 +423,13 @@
 						{% if not c.arrival_ms %}<small class="text-warning d-block">ms not seen yet</small>{% endif %}</td>
 					<td><span class="def-eta text-danger" data-arrival="{{ c.arrival }}">…</span></td>
 					<td class="text-right">
-						<button class="btn btn-sm btn-outline-warning"
+						<button class="btn btn-sm"
 							onclick='csnipeOpenForm({{ c.village_id|tojson }}, {{ c.command_id|tojson }}, {{ c.arrival|tojson }}, {{ c.arrival_ms|tojson }})'>
 							arm snipe</button>
 					</td>
 				</tr>
 				{% else %}
-				<tr><td colspan="6" class="text-muted">No incoming attacks tracked right now.</td></tr>
+				<tr><td colspan="6" class="text-muted">No attacks on the way. When one comes, you can snipe it from here.</td></tr>
 				{% endfor %}
 			</tbody>
 		</table>
@@ -513,14 +518,14 @@
 				"send bias" line says which of the three you are getting.</p>
 		</div>
 		<div class="d-flex align-items-center flex-wrap mb-1">
-			<button class="btn btn-sm btn-outline-info py-0"
+			<button class="btn btn-sm py-0"
 				onclick="csnipeCheckTroops('cs', csForm.village_id)">Check troops now</button>
 			<small class="ml-2" id="cs-troop-note"></small>
 		</div>
 		<div class="form-row" id="cs-units"></div>
 		<div class="text-danger small mb-2" id="cs-error"></div>
-		<button class="btn btn-sm btn-warning" onclick="csnipeArm()">Arm snipe</button>
-		<button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('csnipe-form').style.display='none'">Close</button>
+		<button class="btn btn-sm btn-ember" onclick="csnipeArm()">Arm snipe</button>
+		<button class="btn btn-sm" onclick="document.getElementById('csnipe-form').style.display='none'">Close</button>
 	</div>
 </div>
 </div><!-- /pane-csnipe -->
@@ -581,13 +586,13 @@
 			slot) until one is inside, the result line then reports window HIT or MISSED. Try +100 to see the
 			retry loop work.</small>
 		<div class="d-flex align-items-center flex-wrap mb-1">
-			<button class="btn btn-sm btn-outline-info py-0"
+			<button class="btn btn-sm py-0"
 				onclick="csnipeCheckTroops('cst', document.getElementById('cst-village').value)">Check troops now</button>
 			<small class="ml-2" id="cst-troop-note"></small>
 		</div>
 		<div class="form-row" id="cst-units"></div>
 		<div class="text-danger small mb-2" id="cst-error"></div>
-		<button class="btn btn-sm btn-info" onclick="cstArm()">Arm test snipe</button>
+		<button class="btn btn-sm btn-ember" onclick="cstArm()">Arm test snipe</button>
 	</div>
 </div>
 
@@ -623,10 +628,10 @@
 		<small class="text-muted">queue every village on every open noble, cancel the rest once one holds</small>
 		<span class="float-right">
 		{% if ws.enabled %}
-			<span class="badge badge-danger">on</span>
-			<button class="btn btn-sm btn-outline-secondary" onclick="snipeWaveSave(false)">Stop</button>
+			<span class="badge badge-success">on</span>
+			<button class="btn btn-sm" onclick="snipeWaveSave(false)">Stop</button>
 		{% else %}
-			<button class="btn btn-sm btn-danger" onclick="snipeWaveSave(true)">Queue all options</button>
+			<button class="btn btn-sm btn-ember" onclick="snipeWaveSave(true)">Queue all options</button>
 		{% endif %}
 		</span></div>
 	<div class="card-body py-2">
@@ -664,7 +669,7 @@
 			{% endfor %}
 			<div class="form-group mb-0 ml-2 small">min heavy
 				<input type="number" min="1" class="form-control form-control-sm d-inline-block" style="width:5rem" name="heavy_min" value="{{ ws.heavy_min }}"></div>
-			<button class="btn btn-sm btn-outline-primary ml-2" onclick="snipeWaveSave(null)">Save settings</button>
+			<button class="btn btn-sm ml-2" onclick="snipeWaveSave(null)">Save settings</button>
 		</div>
 		<div class="small text-muted mt-2">
 		{% if wv.status.last_tick %}Last pass {{ ((wv.now - wv.status.last_tick) // 1) }}s ago:
@@ -731,13 +736,13 @@
 						{% if not c.arrival_ms %}<small class="text-warning d-block">ms not seen yet</small>{% endif %}</td>
 					<td><span class="def-eta text-danger" data-arrival="{{ c.arrival }}">…</span></td>
 					<td class="text-right">
-						<button class="btn btn-sm btn-outline-warning"
+						<button class="btn btn-sm"
 							onclick='snipeOpenOptions({{ c.village_id|tojson }}, {{ c.command_id|tojson }}, {{ c.arrival|tojson }}, {{ c.arrival_ms|tojson }})'>
 							snipe options</button>
 					</td>
 				</tr>
 				{% else %}
-				<tr><td colspan="6" class="text-muted">No incoming attacks tracked right now.</td></tr>
+				<tr><td colspan="6" class="text-muted">No attacks on the way. When one comes, you can snipe it from here.</td></tr>
 				{% endfor %}
 			</tbody>
 		</table>
@@ -799,10 +804,10 @@
 				<select class="form-control form-control-sm" id="sn-template"></select>
 			</div>
 			<div class="form-group col-auto">
-				<button class="btn btn-outline-secondary btn-sm" id="sn-template-fill">Fill every village</button>
+				<button class="btn btn-sm" id="sn-template-fill">Fill every village</button>
 			</div>
 			<div class="form-group col-auto">
-				<button class="btn btn-outline-secondary btn-sm" id="sn-template-fill-ticked">Fill ticked only</button>
+				<button class="btn btn-sm" id="sn-template-fill-ticked">Fill ticked only</button>
 			</div>
 			<div class="form-group col">
 				<small class="text-muted d-block" id="sn-template-note"></small>
@@ -815,7 +820,7 @@
 			<div class="card-header py-1 d-flex align-items-center flex-wrap">
 				<strong class="small">Snipe options</strong>
 				<small class="text-muted ml-2" id="sn-launch-note"></small>
-				<button class="btn btn-sm btn-warning py-0 ml-2" id="sn-arm-ticked"
+				<button class="btn btn-sm btn-ember py-0 ml-2" id="sn-arm-ticked"
 					onclick="snipeArmTicked()" disabled>Arm ticked</button>
 				<small class="ml-2" id="sn-launch-result"></small>
 				<span class="ml-auto small">
@@ -848,9 +853,9 @@
 		<div id="sn-options-body" class="hide-unreachable"></div>
 		<div class="small mb-2" id="sn-unreachable-note"></div>
 		<div class="text-danger small mb-2" id="sn-error"></div>
-		<button class="btn btn-sm btn-warning" onclick="snipeArm()">Arm selected snipes</button>
+		<button class="btn btn-sm btn-ember" onclick="snipeArm()">Arm selected snipes</button>
 		<small class="ml-2" id="sn-arm-result"></small>
-		<button class="btn btn-sm btn-outline-secondary" onclick="document.getElementById('snipe-options').style.display='none'">Close</button>
+		<button class="btn btn-sm" onclick="document.getElementById('snipe-options').style.display='none'">Close</button>
 	</div>
 </div>
 <div class="mt-3">{{ settings_block('snipes') }}</div>
@@ -890,7 +895,7 @@
 		</div>
 		<div class="small mb-2" id="ts-preview"></div>
 		<div class="text-danger small mb-2" id="ts-error"></div>
-		<button class="btn btn-sm btn-info" onclick="tribeAdd()">Add</button>
+		<button class="btn btn-sm btn-ember" onclick="tribeAdd()">Add</button>
 	</div>
 </div>
 
@@ -915,12 +920,12 @@
 					<td><span class="def-eta text-danger" data-arrival="{{ (t.arrival_ms // 1000) }}">…</span></td>
 					<td>{% if armed %}<span class="badge badge-success">{{ armed|length }}</span>{% else %}—{% endif %}</td>
 					<td class="text-right text-nowrap">
-						<button class="btn btn-sm btn-outline-warning" onclick='tribeOpenOptions({{ t.id|tojson }})'>snipe options</button>
-						<button class="btn btn-sm btn-outline-secondary" onclick='tribeRemove({{ t.id|tojson }})' title="forget this target; snipes already armed stay armed">remove</button>
+						<button class="btn btn-sm" onclick='tribeOpenOptions({{ t.id|tojson }})'>snipe options</button>
+						<button class="btn btn-sm" onclick='tribeRemove({{ t.id|tojson }})' title="forget this target; snipes already armed stay armed">remove</button>
 					</td>
 				</tr>
 				{% else %}
-				<tr><td colspan="5" class="text-muted">No targets yet. Add your tribemate's village above.</td></tr>
+				<tr><td colspan="5" class="text-muted">No villages yet. Add the village of a tribemate above.</td></tr>
 				{% endfor %}
 			</tbody>
 		</table>
@@ -1008,14 +1013,14 @@
 				<td class="coord small">{% if d.target %}{{ d.target.x }}|{{ d.target.y }}{% if d.travel_seconds %}
 					<small class="text-muted d-block">{{ d.travel_seconds // 60 }} min walk</small>{% endif %}{% else %}—{% endif %}</td>
 				<td class="small">{{ d.result or '—' }}
-					{% for w in d.warnings or [] %}<div class="text-danger mt-1">&#9888; {{ w }}{% if d.status == 'planned' %} &mdash; dodging it lets it land on an empty village{% endif %}</div>{% endfor %}</td>
+					{% for w in d.warnings or [] %}<div class="text-danger mt-1">{{ w }}{% if d.status == 'planned' %} &mdash; dodging it lets it land on an empty village{% endif %}</div>{% endfor %}</td>
 				<td class="text-right">
 					{% if d.status == 'planned' %}
-					<button class="btn btn-sm btn-outline-secondary" onclick="dodgeCancel('{{ d.id }}', false)">don't dodge</button>
+					<button class="btn btn-sm" onclick="dodgeCancel('{{ d.id }}', false)">don't dodge</button>
 					{% elif d.status == 'out' %}
 					<button class="btn btn-sm btn-outline-danger" onclick="dodgeCancel('{{ d.id }}', true)">bring home now</button>
 					{% elif d.can_restore and ds.enabled %}
-					<button class="btn btn-sm btn-outline-info" id="dg-undo-{{ d.id }}"
+					<button class="btn btn-sm" id="dg-undo-{{ d.id }}"
 						title="plan this dodge again from the attack names as they stand now"
 						onclick="dodgeRestore('{{ d.id }}')">dodge after all</button>
 					{% elif d.can_restore %}
@@ -1043,7 +1048,7 @@
 			<tr><td><strong>{{ r.village_name }}</strong> <small class="text-muted">#{{ r.village_id }}</small></td>
 				<td class="small"><code>{{ r.label }}</code>
 					<span class="badge badge-{{ 'dark' if r.mode == 'keep' else 'secondary' }}">{{ 'dodge, keep blocker' if r.mode == 'keep' else 'dodge all' }}</span>
-					{% if r.warning %}<div class="text-danger mt-1">&#9888; {{ r.warning }}</div>{% endif %}</td>
+					{% if r.warning %}<div class="text-danger mt-1">{{ r.warning }}</div>{% endif %}</td>
 				<td class="small"><span class="ms" data-ms="{{ r.hit_ms }}">…</span></td></tr>
 			{% else %}
 			<tr><td colspan="3" class="text-muted">None.</td></tr>
@@ -1113,11 +1118,11 @@ function voTag(commandId, preset) {
 		// short form keeps the row a row; the long form is the tooltip, because
 		// these sit forty to a screen on the overview.
 		if (ig.ok) {
-			st.textContent = '\u2713 in game';
+			st.textContent = 'in game';
 			st.title = 'renamed in TribalWars';
 			st.className = 'tag-status small text-success';
 		} else {
-			st.textContent = '\u2713 local';
+			st.textContent = 'local';
 			st.title = ig.reason === 'no_endpoint_yet'
 				? 'saved here, but not renamed in game yet - the bot has not scraped a live incomings page'
 				: (ig.reason === 'no_session'
@@ -1215,8 +1220,6 @@ function voRender() {
 	if (want) rows = rows.filter(r => r.attack &&
 		(r.c.game_label || '').toLowerCase().indexOf(want) >= 0);
 	if (!rows.length) {
-		// Bootstrap's alert-success is near-white on near-white under this
-		// theme; the badge the main table already uses reads properly.
 		html += want && total
 			? '<div class="small text-muted">none of the ' + total +
 			  ' inbound here match \u201c' + esc(want) + '\u201d</div>'
@@ -1246,13 +1249,13 @@ function voRender() {
 				: '<span class="text-muted">\u2014</span>';
 			// The name claims a unit the flight time rules out.
 			const warn = (r.attack && c.tag_warning)
-				? ' <span class="badge badge-danger" title="' + esc(c.tag_warning.text) + '">\u26a0 ' +
+				? ' <span class="badge badge-danger" title="' + esc(c.tag_warning.text) + '">' +
 				  (c.tag_warning.possible.length === 1 && c.tag_warning.possible[0] === 'snob'
 					? 'noble' : 'wrong tag') + '</span>'
 				: '';
 			// Only an attack can be sniped, and only one that has not landed.
 			const snipe = r.attack
-				? '<button class="btn btn-sm btn-outline-warning py-0" ' +
+				? '<button class="btn btn-sm py-0" ' +
 				  'onclick=\'voSnipe(' + JSON.stringify(String(v.id)) + ',' +
 				      JSON.stringify(String(c.command_id)) + ',' + at + ',' +
 				      (c.arrival_ms || at * 1000) + ')\'>snipe</button>'
@@ -1269,11 +1272,11 @@ function voRender() {
 				  // Single-quoted attribute: JSON.stringify emits double quotes,
 				  // which close a double-quoted onclick and leave the handler
 				  // truncated to "voTag(".
-				  (guess ? '<button class="btn btn-sm btn-outline-warning py-0" title="tag it as ' +
+				  (guess ? '<button class="btn btn-sm py-0" title="tag it as ' +
 				      esc(guess) + ' - the slowest unit still consistent with the flight time" ' +
 				      'onclick=\'voTag(' + JSON.stringify(String(c.command_id)) + ',' +
 				          JSON.stringify(guess) + ')\'>' + esc(guess) + '</button>' : '') +
-				  '<button class="btn btn-sm btn-outline-secondary py-0" ' +
+				  '<button class="btn btn-sm py-0" ' +
 				      'onclick=\'voTag(' + JSON.stringify(String(c.command_id)) + ')\'>save</button>' +
 				  '<span class="tag-status small text-muted" id="vtagst-' + c.command_id + '"></span>' +
 				  '</div>'
@@ -1908,9 +1911,8 @@ function dodgeRestore(id) {
 		});
 }
 
-function dodgeCancel(id, out) {
-	if (out && !confirm('Bring the troops home now? If the attack has not landed yet, they may walk back into it.'))
-		return;
+async function dodgeCancel(id, out) {
+	if (out && !await ui.ask('Bring the troops home now?', 'If the attack has not landed yet, they may walk back into it.', 'Bring them home', true)) return;
 	fetch('/app/dodge/cancel?id=' + encodeURIComponent(id))
 		.then(r => r.json()).then(function() {
 			location.hash = '#dodge';
@@ -2361,7 +2363,7 @@ function snipeBuildLaunchList() {
 			'<td class="text-right">' +
 				(armed ? '<span class="badge badge-success mr-1" title="already armed for this incoming">armed' +
 					(armed > 1 ? ' \u00d7' + armed : '') + '</span>' : '') +
-				'<button class="btn btn-sm btn-warning py-0" ' +
+				'<button class="btn btn-sm btn-ember py-0" ' +
 				'onclick="snipeArmOption(' + i + ')">arm</button></td></tr>';
 	}).join('') || '<tr><td colspan="8" class="text-muted small">No option reaches this landing in time.</td></tr>';
 	body.querySelectorAll('.ms[data-ms]').forEach(function(el) {

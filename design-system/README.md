@@ -1,31 +1,34 @@
-# TWB design system: Claude Design library
+# TWB design system
 
-A self-contained component library for the dashboard's **"war-room command console"**
-look, packaged so it can sync to a [Claude Design](https://claude.ai/design) design-system
-project via `/design-sync` in Claude Code.
+A small component library for the look of the dashboard, called Forge. It can sync to a [Claude Design](https://claude.ai/design)
+design-system project via `/design-sync` in Claude Code.
 
 ## What's here
 
-- **`styles.css`**: the shared design system: tokens (forge/iron/parchment palette),
-  type (Barlow Condensed · IBM Plex Sans · IBM Plex Mono) and every component class.
-- **`*.html`**, one self-contained preview per component group. The first line of each
-  is a `<!-- @dsCard group="…" name="…" -->` marker, which is what the Claude Design
-  "Design System" pane indexes into cards.
+- **`styles.css`** is a copy of `webmanager/static/dashboard.css`, the only place with colours, sizes and spaces. Change that
+  file and copy it here; a test checks that both are the same.
+- **`*.html`** is one preview per group. The first line of each is a `<!-- @dsCard group="…" name="…" -->` marker, which the
+  "Design System" pane of Claude Design turns into cards.
 
-| File | Group | Component |
-|------|-------|-----------|
-| `foundations.html` | Foundations | palette swatches + type scale |
-| `buttons.html` | Controls | buttons (ember / secondary / danger, sizes) |
-| `badges.html` | Controls | status badges (ember / blood / moss / gold / dim) |
-| `forms.html` | Controls | inputs, select, textarea |
-| `surfaces.html` | Surfaces | panel (head + body) |
-| `data-stats.html` | Data | stat tiles |
-| `data-tables.html` | Data | data table with alert row |
-| `signature-situation.html` | Signature | the situation bar (clear / alert / warn) |
-| `navigation.html` | Navigation | sidebar nav + bot-status pulse |
+| File | Group | Shows |
+|------|-------|-------|
+| `foundations.html` | Foundations | what each colour means, type |
+| `buttons.html` | Controls | main, quiet and danger buttons |
+| `badges.html` | Controls | badges |
+| `forms.html` | Controls | fields, chips, switches |
+| `surfaces.html` | Surfaces | panel, list, warning |
+| `settings.html` | Surfaces | the settings of a feature |
+| `data-stats.html` | Data | numbers |
+| `data-tables.html` | Data | table |
+| `signature-situation.html` | Signature | the bar that says how things are |
+| `navigation.html` | Navigation | top bar, menu, tabs |
 
-These mirror the live classes in `webmanager/templates/shell.html`, so refinements made
-in Claude Design map straight back to the dashboard.
+## The rules
+
+- Red is danger or an attack. Green is on, or going well. Grey is off. Orange is the main button and where you are.
+- Icons come from the `icon` macro in `webmanager/templates/_ui.html`. No emoji.
+- On a phone text is at least 14 px and a button at least 44 px high.
+- A new theme is a copy of the colour tokens at the top of `dashboard.css` under `:root[data-theme="name"]`.
 
 ## Sync to Claude Design
 

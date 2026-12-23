@@ -1,10 +1,10 @@
 {% extends "shell.html" %}
 {% block title %}{{ detail.name }}{% endblock %}
-{% block crumb_extra %} · villages{% if detail.location %} / {{ detail.location[0] }}|{{ detail.location[1] }}{% endif %}{% endblock %}
 
 {% from "_ui.html" import setting, advanced_label, icon %}
 {% block topbar_meta %}
 <div class="run-meta">
+	{% if detail.location %}<div class="t"><div class="k">Place</div><div class="v">{{ detail.location[0] }}|{{ detail.location[1] }}</div></div>{% endif %}
 	{% if detail.under_attack %}<div class="t"><span class="badge blood">incoming</span></div>{% endif %}
 	{% if detail.points %}<div class="t"><div class="k">Points</div><div class="v">{{ detail.points|comma }}</div></div>{% endif %}
 	<div class="t"><div class="k">Pop</div><div class="v">{{ detail.pop_now|comma }} / {{ detail.pop_cap|comma }}</div></div>
@@ -38,7 +38,7 @@
 						<span class="rb-v">{{ detail.pop_now|comma }} / {{ detail.pop_cap|comma }}</span>
 					</div>
 				</div>
-				<div class="faint" style="font-size:11px;margin-top:10px">Stored / capacity · per-hour production, live from the game.</div>
+				<div class="faint" style="font-size:var(--small);margin-top:10px">Stored / capacity · per-hour production, live from the game.</div>
 			</div>
 		</div>
 
@@ -46,7 +46,7 @@
 			<div class="panel-head"><h3>Build queue</h3>
 				<span class="badge {{ 'ember' if detail.queue_count else 'dim' }}">{{ detail.queue_count }} in HQ now</span></div>
 			<div class="panel-body" style="padding-top:8px">
-				<div class="faint" style="font-size:12px;margin-bottom:8px">Buildings actively queued in the headquarters: <b>{{ detail.queue_count }}</b>. Next planned by the bot:</div>
+				<div class="faint" style="font-size:var(--small);margin-bottom:8px">Buildings actively queued in the headquarters: <b>{{ detail.queue_count }}</b>. Next planned by the bot:</div>
 				{% if detail.queue_plan %}
 				<div class="feed">
 					{% for item in detail.queue_plan %}
@@ -118,7 +118,7 @@
 				{% for village in data.bot %}
 					<div class="fi"><span class="what">
 						<a class="vlink" href="/village?id={{ data.bot[village].public.id }}">{{ data.bot[village].public.name }}</a>
-						<span class="coord">{{ data.bot[village].public.location }}</span>
+						{% set at = data.bot[village].public.location %}{% if at %}<span class="coord">{{ at[0] }}|{{ at[1] }}</span>{% endif %}
 					</span></div>
 				{% endfor %}
 				</div>

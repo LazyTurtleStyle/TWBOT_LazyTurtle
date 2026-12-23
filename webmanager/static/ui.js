@@ -204,6 +204,27 @@
 			.catch(() => { hits.innerHTML = '<p class="muted">The search could not be loaded. Reload the page and try again.</p>'; });
 	}
 
+	/* ---------- tables on a phone ----------
+	   With five columns or more a row becomes a card. Each value then needs the
+	   head of its column in front of it, also in rows a page adds later. */
+	function label(table) {
+		const heads = all('thead tr:not(.bulk-row) th', table).map(th => th.textContent.trim());
+		all(':scope > tbody > tr, :scope > thead > .bulk-row', table).forEach(tr => Array.from(tr.children).forEach((td, i) => {
+			td.dataset.label = heads[i] || '';
+			td.classList.toggle('lead', i === +(table.dataset.lead || 0) && td.colSpan < 2);
+		}));
+	}
+	function cards(root) {
+		all('main table', root).forEach(table => {
+			if (table.dataset.cards || table.dataset.plain !== undefined || all('thead tr:first-child th', table).length < 5) return;
+			table.dataset.cards = 1;
+			table.classList.add('cards');
+			label(table);
+			const body = $1('tbody', table);
+			if (body) new MutationObserver(() => label(table)).observe(body, {childList: true});
+		});
+	}
+
 	/* ---------- countdowns ---------- */
 	const two = n => (n < 10 ? '0' : '') + n;
 	function tick() {
@@ -217,6 +238,8 @@
 
 	document.addEventListener('DOMContentLoaded', () => {
 		all('.period').forEach(period);
+		cards();
+		new MutationObserver(() => cards()).observe($1('main'), {childList: true, subtree: true});
 		tick();
 		// After the page's own tabs have picked their pane.
 		setTimeout(() => { jump(); showTab(); }, 50);

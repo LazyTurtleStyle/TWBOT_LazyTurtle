@@ -1,20 +1,12 @@
 <!-- @dsCard group="Controls" name="Form fields" -->
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="styles.css"></head>
-<body>
-	<div class="stack" style="max-width:360px">
-		<div>
-			<div class="eyebrow" style="margin-bottom:6px">Origin village</div>
-			<select class="field"><option>Want some Juice? (422|427)</option></select>
-		</div>
-		<div>
-			<div class="eyebrow" style="margin-bottom:6px">Target</div>
-			<input class="field mono" value="415|426">
-		</div>
-		<div>
-			<div class="eyebrow" style="margin-bottom:6px">Cookie string</div>
-			<textarea class="field mono" rows="3" style="font-size:12px" placeholder="Paste your browser cookie string"></textarea>
-		</div>
-		<button class="btn btn-ember" style="align-self:flex-start">Update session</button>
-	</div>
-</body></html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Form fields</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="styles.css"></head>
+<body style="padding:24px"><div class="stack" style="max-width:420px">
+<div><label for="a">Send from</label><select class="field" id="a"><option>014 Ironholt (492|484)</option></select></div>
+<div><label for="b">Attack every</label><span class="inp sc"><input id="b" value="120"><em>minutes</em></span></div>
+<div><label for="c">Cookie</label><textarea class="field" id="c" rows="3" placeholder="Paste the whole cookie from your browser here"></textarea></div>
+<div class="chips"><button class="chip on">Spear</button><button class="chip on">Sword</button><button class="chip">Light cavalry</button></div>
+<div class="flex"><button class="sw on" aria-label="On"><i></i></button><button class="sw" aria-label="Off"><i></i></button></div>
+</div></body></html>

@@ -287,6 +287,8 @@ The dashboard is a normal web page, so anything with a browser can drive it, **a
 1. Find the IP of the machine running the bot (`ip a` on Linux, `ipconfig` on Windows), a private address that looks like `192.168.1.42`. Yours will be a different number.
 2. On your phone, connected to your home WiFi, open `http://192.168.1.42:5000/`, your own address, same port.
 
+![The dashboard on a phone](readme/img/dashboard-phone.png)
+
 That address is a private one: it only exists inside your own network. On mobile data, or anywhere away from home, your phone has no route to it and the page will simply time out. **To reach it from outside, use a VPN like [Tailscale](https://tailscale.com/) or WireGuard**. Your phone then joins your home network from anywhere, and the same address works.
 
 **Changing the address or port.** By default the dashboard listens on every interface of the machine (`0.0.0.0`) at port `5000`. That's what makes it reachable from your phone in the first place. `http://localhost:5000/` keeps working on the machine itself no matter what you pick.
