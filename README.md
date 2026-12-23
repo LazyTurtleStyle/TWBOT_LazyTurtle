@@ -204,7 +204,7 @@ On a brand-new copy the bot has nothing to run yet, so it prints *"No world set 
 
 ### 2. Go through the settings
 
-Every setting has one place: the page of its feature. **Settings** holds what counts for the whole bot. **Find a setting** at the top searches all of them. Each page shows the few settings you really need, the rest is under *Advanced settings*. Worth a look before you leave it running:
+Every setting has one place: the page of its feature. **Settings** holds what counts for the whole bot. **Find a setting** at the top searches all of them. Each page shows the few settings you really need, the rest is under *Advanced settings*. At the top of **Settings** you choose the colours of the dashboard, four dark themes and a light one, for each device on its own. Worth a look before you leave it running:
 
 - **Settings, Timing**: the active hours (e.g. `6-23`, so it sleeps at night like a human) and, under Advanced, the pause between actions. These two matter most for staying unnoticed.
 - **Building** and **Recruitment**, which template the bot builds and recruits towards. Each has a **Templates** tab if you want to shape your own.

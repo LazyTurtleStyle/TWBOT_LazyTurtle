@@ -18,7 +18,8 @@ def read(path):
 
 
 CSS = read(STYLES)
-TOKENS = dict(re.findall(r"(--[a-z0-9-]+):\s*(#[0-9a-f]{6})\b", CSS.split("}")[0]))
+THEMES = {re.search(r'data-theme="(\w+)"', head)[1]: dict(re.findall(r"(--[a-z0-9-]+):\s*(#[0-9a-f]{6})\b", body))
+          for head, body in re.findall(r'^([^\n{]*\[data-theme="\w+"\]) \{(.*?)^\}', CSS, re.S | re.M)}
 
 
 @pytest.mark.parametrize("path", FILES, ids=os.path.basename)
@@ -63,19 +64,51 @@ def light(colour):
 
 
 def contrast(a, b):
-    high, low = sorted((light(TOKENS[a]), light(TOKENS[b])), reverse=True)
+    high, low = sorted((light(a), light(b)), reverse=True)
     return (high + .05) / (low + .05)
 
 
-@pytest.mark.parametrize("ground", ["--bg", "--surface", "--surface-2", "--well"])
-@pytest.mark.parametrize("ink", ["--ink", "--ink-dim", "--ink-faint", "--accent", "--good", "--bad-text", "--note", "--value"])
-def test_text_can_be_read(ink, ground):
-    assert contrast(ink, ground) >= 4.5
+def mix(colour, share, ground):
+    """color-mix() of a wash on its ground."""
+    pairs = [(int(colour[i:i + 2], 16), int(ground[i:i + 2], 16)) for i in (1, 3, 5)]
+    return "#" + "".join("%02x" % round(a * share + b * (1 - share)) for a, b in pairs)
 
 
-@pytest.mark.parametrize("ink,ground", [("--on-accent", "--accent"), ("--on-bad", "--bad"), ("--on-good", "--good")])
-def test_buttons_can_be_read(ink, ground):
-    assert contrast(ink, ground) >= 4.5
+INKS = ["--ink", "--ink-dim", "--ink-faint", "--accent", "--good", "--bad-text", "--note", "--value"]
+
+
+def test_the_themes_are_the_ones_you_can_choose():
+    from test_dashboard import server
+    assert set(THEMES) == set(dict(server.THEMES))
+    assert len(THEMES) >= 5 and server.THEMES[0][0] == "forge"
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_a_theme_sets_every_colour(theme):
+    assert set(THEMES[theme]) == set(THEMES["forge"])
+    assert theme == "forge" or THEMES[theme] != THEMES["forge"]
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_text_can_be_read(theme):
+    t, weak = THEMES[theme], []
+    for ground in ("--bg", "--bar", "--surface", "--surface-2", "--well", "--field"):
+        weak += [(ink, ground) for ink in INKS if contrast(t[ink], t[ground]) < 4.5]
+    for ink, ground in (("--on-accent", "--accent"), ("--on-bad", "--bad"), ("--on-good", "--good")):
+        weak += [(ink, ground)] if contrast(t[ink], t[ground]) < 4.5 else []
+    # Text on a wash: badges, and the bar that says you are under attack.
+    for ink, wash, share in (("--good", "--good", .17), ("--bad-text", "--bad", .2), ("--note", "--note", .14),
+                             ("--ink", "--accent", .15), ("--ink-dim", "--bad", .22), ("--bad-text", "--bad", .22)):
+        if contrast(t[ink], mix(t[wash], share, t["--surface"])) < 4.5:
+            weak.append((ink, "wash of " + wash))
+    # Marks that are not text need less, but must be there.
+    for mark in ("--off", "--line-strong"):
+        weak += [(mark, "--surface")] if contrast(t[mark], t["--surface"]) < 1.6 else []
+    for mark in ("--accent", "--good", "--map-other", "--map-barb"):
+        weak += [(mark, "--map-ground")] if contrast(t[mark], t["--map-ground"]) < 2 else []
+    for mark in ("--wood", "--clay", "--iron"):
+        weak += [(mark, "--surface")] if contrast(t[mark], t["--surface"]) < 3 else []
+    assert weak == []
 
 
 def test_the_design_system_shows_the_same_styles():

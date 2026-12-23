@@ -1,36 +1,92 @@
-/* The look of the dashboard. Every colour, size and space is a token in the first
-   block; nothing outside this file names a colour. A new theme is a copy of the
-   colour tokens under :root[data-theme="name"].
+/* The look of the dashboard. Every colour, size and space is a token at the top;
+   nothing outside this file names a colour. For a new theme, copy one of the
+   colour blocks, give it a name, and add that name to THEMES in server.py. The
+   tests check that it is complete and can be read.
 
    What the colours mean, everywhere:
      bad      danger or attack        good     on, or going well
      off      switched off            accent   the main button, and where you are
      value    loot and points         note     waiting, or worth a look
 
-   Order: tokens, page, frame, building blocks, settings, lists and tables,
+   Order: themes, sizes, page, frame, building blocks, settings, lists and tables,
    layout helpers, phone. design-system/styles.css is a copy of this file. */
 
-:root {
+/* Forge: warm iron and ember. The standard. */
+:root, [data-theme="forge"] {
 	color-scheme: dark;
-	/* ground */
 	--bg: #15130e; --bar: #1b1813; --surface: #201c16; --surface-2: #28231b; --well: #1a1711; --field: #15130e;
 	--line: #322d25; --line-soft: #2a261f; --line-strong: #4f4839;
-	/* ink */
 	--ink: #f1ead9; --ink-dim: #bdb39f; --ink-faint: #a0967f;
-	/* meaning */
 	--accent: #e58a3c; --accent-dim: #b56a28; --on-accent: #1c1005;
 	--bad: #c8432f; --bad-text: #f38a7c; --on-bad: #ffffff;
-	--good: #9fb878; --on-good: #141c08; --off: #8b8271;
-	--value: #d2ad58; --note: #d9a94e;
-	/* washes, made from the colours above so a theme only sets those */
+	--good: #9fb878; --on-good: #141c08; --off: #8b8271; --value: #d2ad58; --note: #d9a94e;
+	--map-ground: #0f0d09; --map-other: #a493bd; --map-barb: #6b6255;
+	--wood: #c98f45; --clay: #e0705a; --iron: #7fa6c9;
+}
+
+/* Night: blue slate, soft blue. */
+[data-theme="night"] {
+	color-scheme: dark;
+	--bg: #12161f; --bar: #171c28; --surface: #1c2230; --surface-2: #262d3d; --well: #161b27; --field: #12161f;
+	--line: #2c3447; --line-soft: #252c3c; --line-strong: #48536b;
+	--ink: #eef1f8; --ink-dim: #b5bdce; --ink-faint: #929db3;
+	--accent: #9fb0ff; --accent-dim: #6f82d6; --on-accent: #10162c;
+	--bad: #c43a47; --bad-text: #ff9a9d; --on-bad: #ffffff;
+	--good: #79d2a6; --on-good: #062016; --off: #7f8aa0; --value: #e0c274; --note: #e8b25c;
+	--map-ground: #0d1018; --map-other: #c79ad0; --map-barb: #5b6478;
+	--wood: #d7a25a; --clay: #f08a72; --iron: #8fc3e6;
+}
+
+/* Lagoon: deep teal, sand. */
+[data-theme="lagoon"] {
+	color-scheme: dark;
+	--bg: #0e1a1d; --bar: #13242a; --surface: #16282d; --surface-2: #1f353b; --well: #122126; --field: #0e1a1d;
+	--line: #26393f; --line-soft: #1f3136; --line-strong: #43616a;
+	--ink: #e9f1ee; --ink-dim: #aec2c0; --ink-faint: #8aa3a2;
+	--accent: #e8c677; --accent-dim: #b39548; --on-accent: #221a06;
+	--bad: #c23f2e; --bad-text: #ff9282; --on-bad: #ffffff;
+	--good: #62cf9a; --on-good: #04200f; --off: #7b9295; --value: #f0dca6; --note: #f0a95c;
+	--map-ground: #0a1416; --map-other: #b7a0d6; --map-barb: #56696c;
+	--wood: #d9a552; --clay: #f08468; --iron: #8cc0e2;
+}
+
+/* Heather: dark plum, lilac. */
+[data-theme="heather"] {
+	color-scheme: dark;
+	--bg: #191320; --bar: #1f1828; --surface: #251d30; --surface-2: #30263d; --well: #1e1727; --field: #191320;
+	--line: #392e48; --line-soft: #30273d; --line-strong: #5e4f72;
+	--ink: #f3ecf7; --ink-dim: #c6b8d1; --ink-faint: #a493b2;
+	--accent: #d9a0ea; --accent-dim: #a468b8; --on-accent: #2a0f33;
+	--bad: #c53949; --bad-text: #ff9aa2; --on-bad: #ffffff;
+	--good: #93cf8b; --on-good: #0d220a; --off: #8f809c; --value: #e6c675; --note: #edb163;
+	--map-ground: #130e19; --map-other: #86b4e6; --map-barb: #6a5d78;
+	--wood: #dba557; --clay: #f08a72; --iron: #8fb8e8;
+}
+
+/* Parchment: light, for daylight. */
+[data-theme="parchment"] {
+	color-scheme: light;
+	--bg: #f1e9d8; --bar: #e7dbc2; --surface: #fbf6ea; --surface-2: #efe5d0; --well: #f5edde; --field: #fffdf7;
+	--line: #dccfb3; --line-soft: #e6dbc4; --line-strong: #a8956e;
+	--ink: #2b2115; --ink-dim: #57482f; --ink-faint: #6d5c40;
+	--accent: #97410b; --accent-dim: #c27a45; --on-accent: #ffffff;
+	--bad: #b3301e; --bad-text: #9c2817; --on-bad: #ffffff;
+	--good: #47651b; --on-good: #ffffff; --off: #8d8069; --value: #775408; --note: #855000;
+	--map-ground: #e6dcc4; --map-other: #75569a; --map-barb: #a3967c;
+	--wood: #8a5a1c; --clay: #b8452c; --iron: #386a94;
+}
+
+:root, [data-theme] {
+	/* washes, made from the colours above, so a theme only sets those */
 	--accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
 	--bad-soft: color-mix(in srgb, var(--bad) 20%, transparent); --bad-line: color-mix(in srgb, var(--bad) 60%, transparent);
 	--good-soft: color-mix(in srgb, var(--good) 17%, transparent); --good-line: color-mix(in srgb, var(--good) 50%, transparent);
 	--note-soft: color-mix(in srgb, var(--note) 14%, transparent); --note-line: color-mix(in srgb, var(--note) 45%, transparent);
 	--hover: color-mix(in srgb, var(--ink) 5%, transparent); --veil: rgba(0, 0, 0, .62);
-	/* map and charts */
-	--map-ground: #0f0d09; --map-mine: var(--accent); --map-tribe: var(--good); --map-other: #a493bd; --map-barb: #6b6255;
-	--wood: #c98f45; --clay: #e0705a; --iron: #7fa6c9;
+	--map-mine: var(--accent); --map-tribe: var(--good);
+}
+
+:root {
 	/* type */
 	--display: "Barlow Condensed", system-ui, sans-serif; --body: "IBM Plex Sans", system-ui, sans-serif; --mono: "IBM Plex Mono", ui-monospace, monospace;
 	--text: 15px; --small: 13.5px; --h1: 32px; --h2: 21px; --h3: 19px; --big: 26px;
@@ -214,6 +270,17 @@ textarea.form-control, textarea.field { min-height: 80px; }
 .chip { min-height: var(--tap); padding: 0 14px; border-radius: 99px; border: 1px solid var(--line-strong); background: none; color: var(--ink-dim); }
 .chip.on { border-color: var(--good); background: var(--good-soft); color: var(--ink); }
 
+/* The choice of a theme: every card shows its own colours */
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; padding: 4px var(--pad) var(--pad); }
+.theme { display: grid; gap: 10px; padding: 12px; text-align: left; border: 2px solid var(--line-strong); border-radius: var(--radius); background: var(--bg); color: var(--ink); }
+.theme[aria-checked=true] { border-color: var(--accent); }
+.theme b { font: 600 var(--h3)/1.2 var(--display); display: flex; justify-content: space-between; align-items: center; }
+.theme[aria-checked=true] b::after { content: "in use"; font: 500 13px var(--body); color: var(--accent); }
+.theme > span { display: grid; gap: 7px; padding: 9px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; }
+.theme i { height: 7px; border-radius: 4px; background: var(--ink-dim); } .theme i:nth-child(2) { width: 65%; background: var(--ink-faint); }
+.theme em { display: flex; gap: 6px; } .theme em u { height: 16px; flex: 1; border-radius: 4px; }
+.theme u:nth-child(1) { background: var(--accent); flex: 2; } .theme u:nth-child(2) { background: var(--good); } .theme u:nth-child(3) { background: var(--bad); }
+
 /* ---------- Tabs ---------- */
 .nav { display: flex; padding: 0; margin: 0; list-style: none; }
 .nav-tabs { gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
@@ -222,6 +289,7 @@ textarea.form-control, textarea.field { min-height: 80px; }
 .nav-tabs .nav-link.active { color: var(--ink); box-shadow: inset 0 -2px var(--accent); }
 
 /* ---------- Settings of a feature ---------- */
+.feature, .panel, .card { scroll-margin-top: 72px; }
 .feature > header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 14px var(--pad) 6px; }
 .feature > header p { margin-top: 2px; color: var(--ink-dim); max-width: 68ch; }
 .fstat { display: flex; align-items: center; gap: 9px; padding: 0 var(--pad) 12px; font-size: 14px; color: var(--ink-dim); }

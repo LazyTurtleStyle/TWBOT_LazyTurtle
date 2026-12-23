@@ -50,6 +50,11 @@ app.config["TEMPLATES_AUTO_RELOAD"] = True
 
 # Cookie holding the selected world ("" / absent = the default world).
 WORLD_COOKIE = "twb_world"
+# Cookie with the colours chosen in this browser, set by static/ui.js.
+THEME_COOKIE = "twb_theme"
+# The themes in static/dashboard.css. The first one is the standard.
+THEMES = (("forge", "Forge"), ("night", "Night"), ("lagoon", "Lagoon"),
+          ("heather", "Heather"), ("parchment", "Parchment"))
 
 
 @app.before_request
@@ -138,6 +143,12 @@ def top_status(running):
     return {"bot": bot, "session": session}
 
 
+def chosen_theme():
+    """The colours of this browser. A cookie, so the phone can differ from the laptop."""
+    wanted = request.cookies.get(THEME_COOKIE)
+    return wanted if wanted in dict(THEMES) else THEMES[0][0]
+
+
 def asset(name):
     """Address of a file in static/, new whenever the file changes."""
     try:
@@ -156,6 +167,8 @@ def _inject_worlds():
     running = bm.is_running(DataReader.active_world())
     return {
         "lamps": top_status(running),
+        "themes": THEMES,
+        "theme": chosen_theme(),
         "active_world": DataReader.active_world(),
         "worlds": DataReader.list_worlds(),
         "bot_running": running,
@@ -1527,7 +1540,10 @@ def setting_save():
 @app.route('/app/setting/index', methods=['GET'])
 def setting_index():
     """Every setting with its name, help and address, for the search."""
-    return jsonify(settings_page.index())
+    return jsonify(settings_page.index() + [{
+        "key": THEME_COOKIE, "name": "Colours of the dashboard", "where": "Settings",
+        "help": "Theme, dark or light: %s." % ", ".join(name for _, name in THEMES),
+        "level": "basic", "url": "/settings#colours"}])
 
 
 # Per-village scavenging parameters that the Farms page broadcasts account-wide.

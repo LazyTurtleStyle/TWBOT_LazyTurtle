@@ -80,6 +80,7 @@ def test_a_retired_setting_stays_away(world):
 
 def test_the_search_knows_every_setting(world):
     found = world.get("/app/setting/index").get_json()
+    assert found.pop()["url"] == "/settings#colours"    # the theme, kept in the browser
     assert {s["key"] for s in found} == set(settings.SETTINGS)
     for s in found:
         page = s["url"].split("?")[0]
@@ -334,3 +335,15 @@ def test_no_page_links_to_an_old_address():
     for name in os.listdir(folder):
         with open(os.path.join(folder, name)) as handle:
             assert not re.search(r'href="/(config|setup|building_templates|unit_templates)\b', handle.read()), name
+
+
+# -- colours ------------------------------------------------------------------------
+
+@pytest.mark.parametrize("cookie,used", [(None, "forge"), ("night", "night"), ("parchment", "parchment"),
+                                         ("gone", "forge"), ('"><script>', "forge")])
+def test_the_theme_of_this_browser_is_used(world, cookie, used):
+    if cookie:
+        world.web.set_cookie("twb_theme", cookie)
+    html = world.get("/settings").get_data(as_text=True)
+    assert '<html lang="en" data-theme="%s">' % used in html
+    assert re.findall(r'data-theme="(\w+)" aria-checked="true"', html) == [used]

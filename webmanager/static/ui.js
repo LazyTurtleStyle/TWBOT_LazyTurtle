@@ -130,6 +130,18 @@
 		else if ('delperiod' in d) { t.closest('.period').remove(); put(row); }
 	});
 
+	/* ---------- colours of this browser ---------- */
+	document.addEventListener('click', e => {
+		const pick = e.target.closest('button.theme');
+		if (!pick) return;
+		const name = pick.dataset.theme;
+		document.documentElement.dataset.theme = name;
+		document.cookie = 'twb_theme=' + name + ';path=/;max-age=31536000;samesite=lax';
+		$1('meta[name=theme-color]').content = getComputedStyle(document.documentElement).getPropertyValue('--bar').trim();
+		all('button.theme').forEach(b => b.setAttribute('aria-checked', b === pick));
+		toast('Saved for this device');
+	});
+
 	/* ---------- jump to a setting (?find=key) ---------- */
 	function jump() {
 		const key = new URLSearchParams(location.search).get('find');

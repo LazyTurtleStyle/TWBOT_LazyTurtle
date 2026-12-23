@@ -28,7 +28,9 @@ design-system project via `/design-sync` in Claude Code.
 - Red is danger or an attack. Green is on, or going well. Grey is off. Orange is the main button and where you are.
 - Icons come from the `icon` macro in `webmanager/templates/_ui.html`. No emoji.
 - On a phone text is at least 14 px and a button at least 44 px high.
-- A new theme is a copy of the colour tokens at the top of `dashboard.css` under `:root[data-theme="name"]`.
+- There are five themes: Forge (the standard), Night, Lagoon, Heather and Parchment (light). For a new one, copy a colour block
+  at the top of `dashboard.css`, give it a name and add that name to `THEMES` in `webmanager/server.py`. The tests check that it
+  has every colour and that all text can be read. Any element with `data-theme="name"` shows that theme.
 
 ## Sync to Claude Design
 

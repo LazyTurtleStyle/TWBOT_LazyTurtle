@@ -4,6 +4,11 @@
 {% block content %}
 <div class="stackv">
 	<p class="muted">Settings for the whole bot. The settings of a feature are on its own page.</p>
+	<section class="feature" id="colours"><header><div><h2>Colours</h2><p>Only for this device. Your phone and laptop can each have their own.</p></div></header>
+		<div class="themes" role="radiogroup" aria-label="Colours">
+			{% for name, label in themes %}<button type="button" class="theme" role="radio" data-theme="{{ name }}" aria-checked="{{ 'true' if name == theme else 'false' }}"><b>{{ label }}</b><span aria-hidden="true"><i></i><i></i><em><u></u><u></u><u></u></em></span></button>
+			{% endfor %}
+		</div></section>
 	{{ settings_block('timing') }}
 	{{ settings_block('notifications') }}
 	<div class="panel"><div class="panel-body">
