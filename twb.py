@@ -56,6 +56,7 @@ from game import minter
 from game import recalls
 from game import reportanalysis
 from game import snipe
+from game import travelcheck
 from game.noblebarb import NobleBarbManager, escort_reservations
 from game.massgather import MassGatherManager, settings as mass_settings
 from game import premium_market
@@ -1019,6 +1020,14 @@ class TWB:
                 logger.warning("Minting pass failed: %s", exc)
 
     @staticmethod
+    def look_ahead(sender, queue):
+        """In a quiet moment: is the trip to a village as long as planned?"""
+        path = FileManager.get_path(
+            attack_scheduler.SCHEDULE_FILE if queue is travelcheck.Attacks
+            else snipe.SNIPE_FILE)
+        travelcheck.look_ahead(sender, queue, path)
+
+    @staticmethod
     def recover_queue(module):
         """Let a runner sort out what a stopped bot left behind, without that
         ever being the reason it does not start."""
@@ -1064,6 +1073,8 @@ class TWB:
                 # Re-check the queue at least every 2s so new/cancelled commands
                 # are picked up; sleep until the pre-stage window when imminent.
                 if wait > 2:
+                    if wait > 20:
+                        self.look_ahead(sender, travelcheck.Attacks)
                     time.sleep(2)
                     continue
                 if wait > 0:
@@ -1208,6 +1219,8 @@ class TWB:
                         logger.warning("Snipe wave error: %s", exc)
                 next_start = snipe.next_start_ts()
                 if next_start is None or next_start - now > 2:
+                    if next_start is not None and next_start - now > 20:
+                        self.look_ahead(sender, travelcheck.Snipes)
                     time.sleep(2)
                     continue
                 if next_start > now:

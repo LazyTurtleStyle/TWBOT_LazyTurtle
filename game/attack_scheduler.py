@@ -307,12 +307,18 @@ def next_send_ts(path=None, lead=PRESTAGE_SECONDS):
 
 
 # Once a command is prepared its launch should be seconds away; a longer wait
-# means the game's travel time differs from the planned one.
+# means that the trip is shorter than planned. It then goes back in the queue
+# with the right moment, to be prepared again with fresh troops and token.
 MAX_PREPARED_WAIT = 180
+MAX_REQUEUES = 2
 
-# A pending command whose launch moment passed more than this long ago is
-# dropped instead of sent late.
+# A command whose launch moment passed more than this long ago is dropped
+# instead of sent late. Less than this and it goes, with a warning.
 MAX_LATE_SECONDS = 120
+LATE_WARNING_SECONDS = 2
+# Nobles landing this close to a late command on the same village are named in
+# the warning: the order in which they land may not be the planned one.
+NEAR_NOBLE_SECONDS = 600
 
 
 def _group_landed(commands):
@@ -904,15 +910,6 @@ def _aim_and_fire(wrapper, clock, origin, arrival, duration, confirm_list,
             # before was taken on the same page and is as good as new.
             clock.offset_ms, clock.rtt = latest["offset_ms"], latest["rtt"]
             wait, aimed_on = launch_wait(arrival, duration, lead, clock, command_id)
-        if wait > MAX_PREPARED_WAIT:
-            # The game's travel time is shorter than the one the send moment
-            # was planned on (another pace than expected), so the launch is
-            # still far off. Sleeping here would hold the one runner thread and
-            # every command queued behind it; refuse this one instead.
-            msg = ("the game's travel time (%ds) is %.0f min shorter than planned - "
-                   "not sent, re-plan it" % (duration, wait / 60))
-            logger.warning("Scheduled attack %s: %s", command_id, msg)
-            return [(False, msg) for _ in confirm_list], aimed_on, lead_ms
         if wait > PRESYNC_SECONDS + 0.5:
             time.sleep(wait - PRESYNC_SECONDS)
             before = clock.offset_ms
@@ -1154,6 +1151,19 @@ def _prepare_step(wrapper, job):
             job.waves[job.next_wave], support=job.support, clock=job.clock,
             keep=command.get("keep"), building=command.get("building"))
         if not err:
+            if duration <= 0:
+                # Unreadable. The planned trip is the best there is, and far
+                # better than launching right now.
+                duration = int(round(job.arrival - job.send_ts))
+                if duration <= 0 or not job.send_ts:
+                    job.error = "no travel time on the confirm page, and none planned"
+                    return
+                job.notes.append("travel time not readable, the planned %ds used" % duration)
+            elif not job.confirms:
+                from game import travelcheck
+                if travelcheck.same_pace(job.waves[job.next_wave], confirm):
+                    travelcheck.compare(command, duration, travelcheck.Attacks,
+                                        _resolve(job.path))
             job.confirms.append((job.next_wave, confirm, duration))
             job.next_wave += 1
     if not err:
@@ -1188,6 +1198,29 @@ def _launch(wrapper, job, network_lead, latest, path=None):
         wrapper, job, results, aimed_on)
 
 
+def _requeue(job):
+    """Put a job back in the queue for the moment the game's travel time gives."""
+    def mut(commands):
+        for c in commands:
+            if c.get("id") == job.id:
+                c.update(status="pending", send_ts=int(job.launch_ts()),
+                         travel_seconds=int(job.duration), launching=False,
+                         requeues=int(c.get("requeues") or 0) + 1)
+    update(mut, job.path)
+
+
+def _noble_warning(job):
+    """A line for a message about a late or missing command, when nobles land on
+    the same village around the same time."""
+    for c in load_schedule(job.path):
+        if c.get("id") != job.id and has_noble(c) \
+                and c.get("status") in ("pending", "sending", "sent") \
+                and (c.get("target_x"), c.get("target_y")) == job.target \
+                and abs(float(c.get("arrival_ts") or 0) - job.arrival) <= NEAR_NOBLE_SECONDS:
+            return ". Nobles are planned on the same village: check the order"
+    return ""
+
+
 def _wants_look(job, timed):
     """Whether a launch is to be read back, and whether that decides about it."""
     guard = bool(job.command.get("guard")) and not job.train
@@ -1216,6 +1249,8 @@ def _settle_single(wrapper, job, results, aimed_on):
     msg = "%s sent (server travel %ds; %s)%s" % (
         "support" if job.support else "attack", job.duration, aimed_on,
         " - the answer got lost, but it left" if lost else "")
+    for note in job.notes:
+        msg += " - " + note
     look, _ = _wants_look(job, timed)
     if not look:
         return True, msg
@@ -1372,7 +1407,7 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
         if ok:
             sent += 1
         elif not command.get("guard_missed"):
-            report_failure(command, msg)
+            report("NOT sent: %s: %s%s" % (describe(command), msg, _noble_warning(job)))
 
     def attempt(job, action, *args):
         """Never let one bad command kill the loop."""
@@ -1424,8 +1459,21 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
         if due and room > _step_seconds() + 0.1:
             attempt(due[0], _timed_step, _prepare_step, wrapper, due[0])
             job = due[0]
-            if not job.error and not job.steps and job.duration:
-                moments[job.id] = (job.arrival - job.duration) * 1000.0
+            if job.error or job.steps:
+                continue
+            moments[job.id] = job.launch_ts() * 1000.0
+            ahead = job.launch_ts() - time.time()
+            if ahead < -MAX_LATE_SECONDS:
+                job.error = ("the trip takes %d min, so it would land %d min late"
+                             % (job.duration // 60, -ahead // 60))
+            elif ahead > MAX_PREPARED_WAIT \
+                    and int(job.command.get("requeues") or 0) < MAX_REQUEUES:
+                logger.info("Scheduled attack %s: the trip is shorter than planned, back "
+                            "in the queue for %.0f min", job.id, ahead / 60)
+                _requeue(job)
+                jobs.remove(job)
+                taken.discard(job.id)
+                moments.pop(job.id, None)
             continue
 
         # -- look into earlier launches, if that fits
@@ -1444,26 +1492,34 @@ def run_due(wrapper, lead=PRESTAGE_SECONDS, network_lead=NETWORK_LEAD, path=None
                 continue              # it crashed: reported as failed above
             jobs.remove(job)
             settling.append((job, settle, time.time()))
+            late = now - job.launch_ts()
+            if late > LATE_WARNING_SECONDS:
+                report("left %d s late: %s%s" % (late, describe(job.command),
+                                                 _noble_warning(job)))
             continue
+        if room > 20 and not todo and not settling:
+            from game import travelcheck
+            if travelcheck.look_ahead(wrapper, travelcheck.Attacks, _resolve(path)):
+                continue
         pause = min([1.0, room - PRESYNC_SECONDS - 0.9]
                     + [j.retry_at - now for j in todo if j.retry_at > now])
         time.sleep(max(0.02, pause))
     return sent
 
 
-# Failed commands not said yet, and when the last message about any went out.
+# What went wrong and was not said yet, and when the last message went out.
 _unreported = []
 _reported_at = 0.0
 FAILURE_ALERT_SECONDS = 300
 
 
-def report_failure(command, why):
-    _unreported.append("%s: %s" % (describe(command), why))
+def report(line):
+    _unreported.append(line)
     flush_failures()
 
 
 def flush_failures():
-    """Say which commands failed: the first at once, more within five minutes
+    """Say which commands failed or were late: the first at once, more within five minutes
     together, so a whole batch going wrong is not a message each."""
     global _reported_at
     if not _unreported or 0 <= time.time() - _reported_at < FAILURE_ALERT_SECONDS:
@@ -1471,5 +1527,5 @@ def flush_failures():
     _reported_at = time.time()
     lines, more = _unreported[:5], len(_unreported) - 5
     del _unreported[:]
-    Notification.alert("TWB: not sent - " + "; ".join(lines)
+    Notification.alert("TWB timed commands - " + "; ".join(lines)
                        + (" - and %d more" % more if more > 0 else ""))

@@ -33,7 +33,7 @@ import time
 from core.extractors import Extractor
 from core.filemanager import FileManager
 from core.notification import Notification
-from game import attack_scheduler, csnipe
+from game import attack_scheduler, csnipe, travelcheck
 from game.incomings import load_label_endpoint, rename_command_ingame
 
 SNIPE_FILE = "cache/snipes.json"
@@ -60,6 +60,8 @@ DEFAULT_OFFSET_MS = -100
 # with a fresh token at the proper time. The cost is one extra rally-point
 # prepare; the alternative is losing the rest of the queue.
 REQUEUE_AFTER_SECONDS = 300
+# The same when another snipe is due in the meantime, which waiting would cost.
+REQUEUE_WHEN_BUSY_SECONDS = PRESTAGE_SECONDS + 30
 # An estimate that never settles would otherwise re-open the rally point on
 # every pass, so a snipe only gets so many corrections.
 MAX_REQUEUES = 2
@@ -428,6 +430,8 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     if err:
         return _finish(sid, "failed", err, path=path)
 
+    if travelcheck.same_pace(to_send if to_send == planned else {}, confirm_data):
+        travelcheck.compare(snipe, duration, travelcheck.Snipes, qpath)
     send_at = land_ms - duration * 1000
     now = clock.server_now_ms()
     if send_at < now + 1000:
@@ -439,7 +443,11 @@ def execute(wrapper, snipe, path=None, network_lead=0.0, presend_sync=False,
     # Far enough out that holding the runner (and the token) costs more than
     # coming back for it - see REQUEUE_AFTER_SECONDS.
     requeues = int(snipe.get("requeues") or 0)
-    if send_at - now > REQUEUE_AFTER_SECONDS * 1000 and requeues < MAX_REQUEUES:
+    hold = REQUEUE_AFTER_SECONDS
+    if any(s.get("status") == "armed" and float(s.get("start_ts") or 0)
+           < (send_at - clock.offset_ms) / 1000.0 for s in load_snipes(path)):
+        hold = REQUEUE_WHEN_BUSY_SECONDS
+    if send_at - now > hold * 1000 and requeues < MAX_REQUEUES:
         current = csnipe._get(sid, qpath)
         # A disarm that landed while the rally point was being prepared would
         # be thrown away by flipping the status back to armed, so it wins.
