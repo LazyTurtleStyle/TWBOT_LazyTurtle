@@ -434,8 +434,8 @@ class WebWrapper:
         message = (
             "No usable session yet.\n"
             "Open the dashboard (http://localhost:5000/ by default), paste your "
-            "browser cookie string into the Session box on the Overview page and "
-            "press 'Update session'.\n"
+            "browser cookie string on the Session page and press 'Save "
+            "session'.\n"
             "Do NOT paste it into this window - a console cuts long lines short, "
             "which is what makes a cookie look accepted but come back logged "
             "out.\n"
