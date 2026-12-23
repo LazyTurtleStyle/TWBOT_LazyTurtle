@@ -15,7 +15,8 @@ from core.filemanager import FileManager
 MARKET_OFFER_LEDGER = "cache/market_offers.json"
 
 
-# A village with a warehouse smaller than this may offer 500 instead of 1000.
+# While it is the account's only village, one with a warehouse smaller than this
+# may offer 500 instead of 1000.
 SMALL_VILLAGE_STORAGE = 10000
 
 
@@ -128,6 +129,8 @@ class ResourceManager:
     trade_cooldown = 3600
     trade_max_duration = 2
     trade_round_to_1000 = True
+    # Whether the account has no other village (set by go_manage_market).
+    only_village = False
     wrapper = None
     village_id = None
     do_premium_trade = False
@@ -455,13 +458,14 @@ class ResourceManager:
         """
         Rounds a trade amount to whole merchant loads of 1000, at most `most`.
         Other players mostly ignore offers that aren't round thousands since
-        they leave a merchant trip half-empty. Only a small village, which has
-        little to offer yet, may ask for half a load. Returns 0 when nothing
+        they leave a merchant trip half-empty. Only at the start of a world,
+        with one small village that has little to offer yet, half a load is
+        fine. A small village taken later on has the others to help it. Returns 0 when nothing
         that size fits.
         """
         step = 1000
         half = step // 2
-        small = 0 < self.storage < SMALL_VILLAGE_STORAGE
+        small = self.only_village and 0 < self.storage < SMALL_VILLAGE_STORAGE
         if small and (amount < step * 0.75 or most is not None and half <= most < step):
             return half if most is None or most >= half else 0
         rounded = max(step, int(round(amount / step)) * step)

@@ -280,7 +280,7 @@ def test_the_overview_says_which_villages_are_missing(monkeypatch, tmp_path):
 ])
 def test_offers_are_whole_merchant_loads(daytime, monkeypatch, need, stock, storage, most, offered):
     rm = manager(Wrapper(default=state()), wood=stock, storage=storage)
-    rm.max_trade_amount = most
+    rm.max_trade_amount, rm.only_village = most, True
     rm.request("building", "iron", need)
     placed = []
     monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
@@ -305,3 +305,24 @@ def test_rounding_can_be_switched_off(daytime, monkeypatch):
     monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
     rm.manage_market()
     assert placed == [("wood", 1350, "iron", 1350)]
+
+
+def test_a_small_village_taken_later_offers_whole_loads(daytime, monkeypatch):
+    rm = manager(Wrapper(default=state()), wood=4000, storage=8000)
+    rm.request("building", "iron", 300)
+    placed = []
+    monkeypatch.setattr(rm, "trade", lambda *offer: placed.append(offer))
+    rm.manage_market()
+    assert placed == [("wood", 1000, "iron", 1000)]
+
+
+@pytest.mark.parametrize("villages, only", [({"1": {}}, True), ({"1": {}, "2": {}}, False)])
+def test_the_market_knows_whether_it_is_the_only_village(monkeypatch, villages, only):
+    from game.village import Village
+    village = Village(wrapper=SimpleNamespace(get_action=lambda **k: None), village_id="1")
+    village.config = {"villages": villages, "market": {"auto_trade": True}}
+    village.logger = SimpleNamespace(info=lambda *a: None, debug=lambda *a: None)
+    village.builder = SimpleNamespace(get_level=lambda b: 5)
+    village.resman = SimpleNamespace(manage_market=lambda **k: None, update=lambda s: None)
+    village.go_manage_market()
+    assert village.resman.only_village is only
