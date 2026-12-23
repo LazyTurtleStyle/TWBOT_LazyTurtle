@@ -55,6 +55,8 @@ THEME_COOKIE = "twb_theme"
 # The themes in static/dashboard.css. The first one is the standard.
 THEMES = (("forge", "Forge"), ("night", "Night"), ("lagoon", "Lagoon"),
           ("heather", "Heather"), ("parchment", "Parchment"))
+# Choices for this installation, for browsers that made none themselves.
+DASHBOARD_FILE = os.path.join(DataReader.project_root(), "cache", "dashboard.json")
 
 
 @app.before_request
@@ -144,8 +146,15 @@ def top_status(running):
 
 
 def chosen_theme():
-    """The colours of this browser. A cookie, so the phone can differ from the laptop."""
+    """The colours of this browser. A cookie, so the phone can differ from the
+    laptop. Without one: the "theme" in cache/dashboard.json, or the standard."""
     wanted = request.cookies.get(THEME_COOKIE)
+    if wanted not in dict(THEMES):
+        try:
+            with open(DASHBOARD_FILE) as handle:
+                wanted = json.load(handle).get("theme")
+        except (OSError, ValueError, AttributeError):
+            wanted = None
     return wanted if wanted in dict(THEMES) else THEMES[0][0]
 
 
